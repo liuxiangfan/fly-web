@@ -24,6 +24,7 @@ import { writeProvenance } from "./scripts/build-provenance.mjs";
 const WORKER_ENTRIES = {
   batch: resolve(__dirname, "src/workers/batch.worker.ts"),
   comparison: resolve(__dirname, "src/workers/comparison.worker.ts"),
+  tuning: resolve(__dirname, "src/workers/tuning.worker.ts"),
 } as const;
 type WorkerEntryName = keyof typeof WORKER_ENTRIES;
 
@@ -49,7 +50,7 @@ function sharedWorkerUrls(): Plugin {
       const name = id.slice("\0virtual:worker-url/".length) as WorkerEntryName;
       if (!(name in WORKER_ENTRIES)) throw new Error(`unknown worker-url: ${name}`);
       if (command === "serve") {
-        const rel = name === "batch" ? "src/workers/batch.worker.ts" : "src/workers/comparison.worker.ts";
+        const rel = `src/workers/${name}.worker.ts`;
         return `export default import.meta.env.BASE_URL + ${JSON.stringify(rel)};`;
       }
       const ref = refs.get(name);
@@ -89,6 +90,7 @@ const stamp = buildStamp();
  * 浏览器缓存命中率更高；② 首屏并行下载；③ 单 chunk 体积告警只对 three 生效。
  */
 export default defineConfig({
+  preview: { port: 4173, strictPort: true },
   // 注入成编译期常量：运行时不再读环境（Worker/离线包也一致）
   define: {
     __BUILD_COMMIT__: JSON.stringify(stamp.commit),
@@ -103,8 +105,11 @@ export default defineConfig({
       transform(code, id) {
         if (!id.endsWith("/three/build/three.module.js")) return;
         const shaders = new Map(Object.values(ShaderChunk).filter(s => !s.includes("/*") && !s.includes("\\")).map(s => {
-          const compact = s.split("\n").map(line => /^\s*#|\/\//.test(line) ? line : line.trimStart()
-            .replace(/[ \t]*([(),;{}\[\]])[ \t]*|(?<=\w) ([=+*/<>-]) (?=\w)/g, "$1$2")).join("\n");
+          const compact = s.split("\n").map(raw => {
+            const line = raw.trimStart();
+            return /^#|\/\//.test(line) ? line : line
+              .replace(/[ \t]*([(),;{}\[\]])[ \t]*|(?<=\w) ([=+*/<>-]) (?=\w)/g, "$1$2");
+          }).join("\n");
           return [JSON.stringify(s), JSON.stringify(compact)] as const;
         }));
         return code.replace(/^((?:var|const) [\w$]+ = )(".*");$/gm,
@@ -159,7 +164,7 @@ export default defineConfig({
     modulePreload: {
       resolveDependencies(_filename, deps) {
         return deps.filter((d) =>
-          !/teaching-ui|doc-demos|tour-|runner-|trace-events|comparison-|experiments-|challenges-|tools-ui/.test(d),
+          !/teaching-ui|doc-demos|tour-|runner-|trace-events|comparison-|experiments-|challenges-|tools-ui|tuning-/.test(d),
         );
       },
     },
@@ -167,8 +172,11 @@ export default defineConfig({
     // 大量纯函数/短字符串场景实测更小，且只在构建期运行（不进运行时）。
     minify: "terser",
     terserOptions: {
+      // 与 esnext 构建目标对齐，只启用现代语法压缩；数值相关 unsafe 选项保持原值。
+      ecma: 2020,
       module: true,
-      compress: { passes: 5, toplevel: true, unsafe_arrows: true, unsafe_methods: true, pure_getters: true, unsafe: true },
+      // Three 内部仍以 new 调用匿名函数；unsafe_arrows 会把构造器改成不可构造的箭头函数。
+      compress: { passes: 10, toplevel: true, unsafe_arrows: false, unsafe_methods: true, pure_getters: true, unsafe: true },
       // module:true 会保留 ESM 导出名；顶层内部标识符可安全缩短。
       mangle: { toplevel: true },
       format: { comments: false },
@@ -185,6 +193,7 @@ export default defineConfig({
         chunkFileNames(chunk) {
           if (chunk.name === "batch") return "assets/batch.worker-[hash].js";
           if (chunk.name === "comparison") return "assets/comparison.worker-[hash].js";
+          if (chunk.name === "tuning") return "assets/tuning.worker-[hash].js";
           return "assets/[name]-[hash].js";
         },
         manualChunks(id) {
@@ -197,14 +206,17 @@ export default defineConfig({
             id.includes("/src/core/html-escape") ||
             id.includes("/src/core/reconnect-schedule") ||
             id.includes("/src/ui/view-action") ||
-            id.includes("/src/core/experiment-archive")
+            id.includes("/src/core/experiment-archive") ||
+            id.includes("/src/core/archive-ui")
           ) return "app-shared";
           // 导出弹窗独立按需分类；实验报告并入 teaching-ui：与对照/学习面板共享
           // 「只读/报告/导出 JSON」等文案的 gzip 字典，且该 chunk 本就有空闲预取，
           // 报告点击通常零额外下载。Worker 不引用这些 UI/报告模块。
           if (
             id.includes("/src/ui/export-dialog") ||
-            id.includes("/src/core/csv-export")
+            id.includes("/src/core/csv-export") ||
+            id.includes("/src/ui/doc-search") ||
+            id.includes("/src/ui/batch-table")
           ) return "tools-ui";
           if (
             id.includes("/src/ui/report-panel") ||
@@ -227,7 +239,7 @@ export default defineConfig({
             "/src/core/calibration-validation",
             "/src/core/experiment-config",
             "/src/core/run-constants",
-            "/src/core/tuning",
+            "/src/core/tuning.ts",
             "/src/core/comparison-config",
             "/src/core/trace-events",
             "/src/core/ins",
@@ -249,6 +261,13 @@ export default defineConfig({
             "/src/core/gimbal",
           ];
           if (id.includes("/src/estimators/") || pureCore.some((frag) => id.includes(frag))) return "worker-core";
+          // 真实日志 runner 引用共享数值内核；必须让它留在原有 runner 分组，
+          // 否则 Rollup 会把 kernel 塞进 tuning-core，由首屏 runner-loader 反向带出。
+          if (id.includes("/src/core/runner")) return "runner";
+          // AI 摘要、调参报告与 Worker 执行器共享校验和字段字典；入口单独安装消息处理器。
+          // 同组模块导入时不访问 DOM 或安装 Worker 状态，避免分别压缩重复字典。
+          if (id.includes("/src/core/tuning-") || id.includes("/src/core/ai-advisor")) return "tuning-core";
+          if (id.includes("/src/ui/tuning-panel") || id.includes("/src/ui/tuning-entry")) return "tuning-ui";
           // 教学交互的按需 UI 合并成一个 chunk：它们互不常驻首屏，但共享大量
           // 中文文案与状态标签；分开 gzip 会重复字典。report 已与 runner 解耦
           // （只依赖类型与共享常量），可以安全并入；Worker 用的 comparison-config

@@ -93,7 +93,7 @@ test("预算项不许被悄悄删掉：19 项指标名一个不少", () => {
     "实验/挑战目录 JS（按需 chunk）",
     "教学交互按需 JS（对照台/任务条）",
     "诊断按需 JS（可观性/事件/回看/ESKF）",
-    "CSV 导出 JS（按需 tools-ui）",
+    "辅助工具 JS（CSV/文档搜索/批量表格）",
     "共享数值内核 JS（按需 runner/trace）",
     "Service Worker JS（离线缓存，加载后注册）",
     "评测 Worker 入口 JS（懒加载）",
@@ -107,8 +107,9 @@ test("字数统计口径：上限值必须写成「KB × 1024」，避免有人�
   for (const m of src.matchAll(/^\s{2}(\w+): (\d+) \* 1024,/gm)) {
     assert.ok(Number(m[2]) > 0, `${m[1]} 上限必须为正数`);
   }
-  assert.match(src, /total: 2260 \* 1024,/, "总量上限必须以 1024 为基数（2026-11-20 所有者授权 2255→2260）");
-  assert.match(src, /toolsUi: 24 \* 1024,/, "CSV 导出按需分类上限必须为 24 KiB");
+  assert.match(src, /total: 2304 \* 1024,/, "2026-12-06 所有者授权日志/AI 数据源扩展收尾：总量名义2300→2304 KiB，仍以1024为基数");
+  assert.match(src, /toolsUi: 24 \* 1024,/, "辅助工具按需分类上限必须为 24 KiB");
+  assert.match(src, /allJsGzip: 365 \* 1024,/, "2026-12-06 日志/AI 数据源扩展收尾经所有者授权全部 JS 名义362→365 KiB");
   assert.match(src, /!\/tools-ui-\/\.test\(f\)/, "tools-ui 必须从首屏主包收集中排除");
 });
 
@@ -148,8 +149,8 @@ test("体积归因：size-report 与 distbudget 同口径，且必须扫描整�
   const sizeSrc = readFileSync(new URL("./size-report.mjs", import.meta.url), "utf8");
   const budgetSrc = readFileSync(new URL("./distbudget.mjs", import.meta.url), "utf8");
 
-  // ① 分类口径：三个 lazy UI chunk 在两边都必须被单独识别，不许归成 main。
-  for (const name of ["teaching-ui", "comparison-ui", "diagnostics-ui"]) {
+  // ① 分类口径：lazy UI chunk 在两边都必须被单独识别，不许归成 main。
+  for (const name of ["teaching-ui", "comparison-ui", "diagnostics-ui", "tuning-ui", "tuning-core"]) {
     assert.ok(budgetSrc.includes(`${name}-`), `distbudget 未单独识别 ${name}`);
     assert.ok(sizeSrc.includes(`${name}-`), `size-report 未单独识别 ${name}`);
   }
@@ -168,6 +169,7 @@ test("体积归因行为：根 SW、嵌套 lazy/Worker/目录 chunk 逐文件对
       ['sw.js', 'service-worker'], ['assets/three-x.js', 'vendor-three'], ['assets/index-x.js', 'main'],
       ['assets/nested/teaching-ui-x.js', 'lazy-teaching-ui'], ['assets/comparison-ui-x.js', 'lazy-comparison-ui'],
       ['assets/diagnostics-ui-x.js', 'lazy-diagnostics-ui'], ['assets/experiments-x.js', 'lazy-catalog'],
+      ['assets/tuning-ui-x.js', 'lazy-tuning-ui'], ['assets/tuning-core-x.js', 'lazy-tuning-core'],
       ['assets/challenges-x.js', 'lazy-catalog'], ['assets/comparison-config-x.js', 'lazy-comparison-ui'],
       ['assets/task-strip-x.js', 'lazy-comparison-ui'], ['assets/learning-panel-x.js', 'lazy-comparison-ui'],
       ['assets/batch.worker-x.js', 'worker-entry'], ['assets/runner-x.js', 'shared-runner'],

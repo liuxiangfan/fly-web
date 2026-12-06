@@ -102,7 +102,8 @@ const BASELINES = {
 };
 
 const LIMITS = {
-  total: 2260 * 1024, // 2026-11-20 所有者授权：SW 横幅修复时总量零余量（超 3 B），名义 2255→2260（有效 +4.5 KB）；此前 2026-11-16 P2：C/D+阶段E实测 2023.3 KB + 6.2 KiB 余量
+  // 2026-11-30 所有者逐阶段预批：阶段0 2260→2268；阶段1（真实日志/评价/报告）2268→2300。
+  total: 2304 * 1024, // 2026-12-06 所有者授权日志/AI 数据源扩展收尾：实测2122949 B、超旧有效门槛3269 B；2300→2304 KiB，余417 B，基线与90%规则不变
   fonts: 460 * 1024,          // 字体总量（Fira 13 个子集 + KaTeX_Main 4 个）；实测 399 KB
   fontFiles: 24,              // 字体文件数
   // index.html 把全部文档内联（这是产品的核心价值，不是失误），所以上限放得够用；
@@ -145,7 +146,7 @@ const LIMITS = {
   // 诊断 UI（可观性/事件/回看/ESKF）独立按需 chunk：与教学台分开计量，
   // 避免任一功能增长挤占对照台/任务条的余量；该项为 FIX 轮新增，未上调任何既有上限。
   diagnosticsJs: 64 * 1024,
-  // CSV 导出弹窗的独立按需分类：只在打开导出弹窗时下载，不计入首屏主包；
+  // 辅助工具的独立按需分类（CSV 导出、文档搜索、批量表格）：不计入首屏主包；
   // 实验报告并入 teaching-ui 计量（与对照/学习面板共享文案字典，且有空闲预取）。
   toolsUi: 24 * 1024,
   // 共享数值内核（runner/trace 依赖）按需加载；主线程与 Worker 引用同一份产物，
@@ -160,7 +161,23 @@ const LIMITS = {
   // 已先做真实减重（重连编排去重、导出弹窗按需化、内嵌对照浅校验、报告并入
   // teaching-ui 共享字典）仍超线 2.0 KiB；按 P2「有归因调线」先例仅本项名义
   // 325→328 KiB（有效 292.5→295.2），其余 18 项上限与全部验收标准不动。
-  allJsGzip: 328 * 1024, // 2026-11-16 P2：C/D 接线实测 285.1 KiB + 阶段 E 余量（见下方 P2 说明）；2026-11-20 阶段3授权 +3 KiB
+  // 2026-11-30 所有者授权（AI 调参阶段 0 最薄切片）：实测新增约 6.7 KiB gzip，
+  // 已拆成 tuning-core/tuning-ui/tuning.worker 独立按需产物且冷启动 0 请求；仅全部 JS 名义
+  // 328→336 KiB（有效 295.2→302.4 KiB）。产物总量授权不在本项范围内，总闸另行判定。
+  // 2026-12-05 所有者授权 ESKF 两噪声阶段必要调线：首轮实测全部 JS 322.0 KiB，
+  // 相对 α 构建 +3.1 KiB（tuning-core +1.8、tuning-ui +0.85、runner +0.42、健康检查等 +0.26）；
+  // 已保守压缩 Three GLSL 行首空白回收 317 B gzip，仍超旧有效门槛 1.6 KiB。
+  // 仅本项名义 356→360 KiB（有效 320.4→324.0），保留约 2 KiB 演进余量；其余18项不变。
+  // 2026-12-05 所有者授权（ESKF 有限 AI 与验收解释收尾）：新增两轮 ESKF AI、
+  // 逐项验收依据及历史报告提示后，Worker 薄入口已真实回收 936 B gzip，
+  // 最终全部 JS 实测 333250 B，仍超旧有效门槛 1474 B；本阶段仅名义
+  // 360→362 KiB（有效 324.0→325.8 KiB），保留约 369 B；其余18项不变。
+  // 2026-12-06 所有者授权（四算法日志/AI 数据源扩展收尾）：新增来源、完整性检查、
+  // 跨轮证据与确认文案后实测335699 B，相对上一验收构建增加2449 B；helper隔离A/B
+  // 仅减少59 B总量、gzip反增19 B，无法补足旧有效门槛2080 B缺口。
+  // 本阶段名义362→365 KiB（有效336384 B、余685 B），总量另调2300→2304 KiB；
+  // 其余17项、90%规则与冻结基线不变，本次授权不沿用到后续功能。
+  allJsGzip: 365 * 1024,
 };
 
 /**
@@ -234,7 +251,8 @@ const mainJs = js.filter(
     !/experiments-/.test(f) && !/challenges-/.test(f) &&
     !/comparison-(panel|view|report|config)-/.test(f) && !/task-strip-/.test(f) &&
     !/learning-panel-/.test(f) && !/teaching-ui-/.test(f) && !/comparison-ui-/.test(f) && !/diagnostics-ui-/.test(f) &&
-    !/tools-ui-/.test(f) && !/runner-/.test(f) && !/trace-events-/.test(f),
+    !/tools-ui-/.test(f) && !/runner-/.test(f) && !/trace-events-/.test(f) &&
+    !/tuning-core-/.test(f) && !/tuning-ui-/.test(f),
 );
 const metrics = [
   { name: "产物总量", value: total, limit: LIMITS.total, baseline: BASELINES.total, detail: `${(total / 1024).toFixed(0)} KB` },
@@ -311,7 +329,7 @@ const metrics = [
       : "无",
   },
   {
-    name: "CSV 导出 JS（按需 tools-ui）",
+    name: "辅助工具 JS（CSV/文档搜索/批量表格）",
     value: sizeOf(toolsJs),
     limit: LIMITS.toolsUi, baseline: BASELINES.toolsUi,
     detail: toolsJs.length

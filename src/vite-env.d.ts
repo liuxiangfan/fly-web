@@ -13,3 +13,8 @@ declare module "virtual:worker-url/comparison" {
   const url: string;
   export default url;
 }
+
+declare module "virtual:worker-url/tuning" {
+  const url: string;
+  export default url;
+}

@@ -57,6 +57,8 @@ export interface ReplayParseResult {
   imuCalibrated: boolean | null;
   /** 失败原因；成功时为 undefined */
   error?: string;
+  /** 是否因 maxRows 上限而未读完文件；true 时调用方不得声称完整消费。 */
+  truncated?: boolean;
 }
 
 const G = 9.80665;
@@ -321,24 +323,32 @@ export function parseImuCsv(text: string, maxRows = 200000): ReplayParseResult {
   let invalidRows = 0;
   let truthRows = 0;
   const startLine = headerIdx >= 0 ? headerIdx + 1 : 0;
+  let consumedLine = startLine;
   for (let i = startLine; i < lines.length && frames.length < maxRows; i++) {
+    consumedLine = i + 1;
     const l = lines[i].trim();
     if (!l || l.startsWith("#")) continue;
     const cells = splitRow(l);
     if (cells.length < 7) {
       skipped++;
+      invalidRows++;
       continue;
     }
-    const tRaw = idx.t.x === undefined ? NaN : Number(cells[idx.t.x]);
-    const t = tRaw * (scaleOf.t.x ?? 1);
+    const cellNumber = (column: number | undefined): number | null => {
+      const cell = column === undefined ? undefined : cells[column];
+      if (cell === undefined || cell.trim() === "") return null;
+      const value = Number(cell);
+      return Number.isFinite(value) ? value : null;
+    };
+    const tRaw = cellNumber(idx.t.x);
+    const t = tRaw === null ? NaN : tRaw * (scaleOf.t.x ?? 1);
     const axisVal = (role: "gyro" | "accel" | "mag", axis: "x" | "y" | "z"): number | null => {
-      const c = idx[role][axis];
-      if (c === undefined) return null;
-      const v = Number(cells[c]);
-      return Number.isFinite(v) ? v * (scaleOf[role][axis] ?? 1) : null;
+      const value = cellNumber(idx[role][axis]);
+      return value === null ? null : value * (scaleOf[role][axis] ?? 1);
     };
     if (!Number.isFinite(t)) {
       skipped++;
+      invalidRows++;
       continue;
     }
     const gx = axisVal("gyro", "x"), gy = axisVal("gyro", "y"), gz = axisVal("gyro", "z");
@@ -349,11 +359,13 @@ export function parseImuCsv(text: string, maxRows = 200000): ReplayParseResult {
     }
     const mx = axisVal("mag", "x"), my = axisVal("mag", "y"), mz = axisVal("mag", "z");
     const hasMag = mx !== null && my !== null && mz !== null;
-    const qw = truthIdx.w === undefined ? NaN : Number(cells[truthIdx.w]);
-    const qx = truthIdx.x === undefined ? NaN : Number(cells[truthIdx.x]);
-    const qy = truthIdx.y === undefined ? NaN : Number(cells[truthIdx.y]);
-    const qz = truthIdx.z === undefined ? NaN : Number(cells[truthIdx.z]);
-    const truthOk = [qw, qx, qy, qz].every(Number.isFinite);
+    const qw = cellNumber(truthIdx.w), qx = cellNumber(truthIdx.x);
+    const qy = cellNumber(truthIdx.y), qz = cellNumber(truthIdx.z);
+    const truthNorm = qw !== null && qx !== null && qy !== null && qz !== null
+      ? Math.hypot(qw, qx, qy, qz)
+      : NaN;
+    // 空真值不得变成 0°；非单位四元数也不在有容差的真值内。
+    const truthOk = Number.isFinite(truthNorm) && truthNorm > 1e-6 && Math.abs(truthNorm - 1) <= 0.01;
     if (truthOk) truthRows++;
     frames.push({
       tMs: t * 1000,
@@ -363,12 +375,17 @@ export function parseImuCsv(text: string, maxRows = 200000): ReplayParseResult {
       hasMag,
       gyroValid: true,
       accelValid: true,
-      ...(truthOk ? { qTrue: qNorm({ w: qw, x: qx, y: qy, z: qz }) } : {}),
+      ...(truthOk ? { qTrue: qNorm({ w: qw as number, x: qx as number, y: qy as number, z: qz as number }) } : {}),
     });
   }
+  const truncated = frames.length >= maxRows && lines.slice(consumedLine).some(line => {
+    const text = line.trim();
+    return text !== "" && !text.startsWith("#");
+  });
   const hasTruth = truthRows > 0 && truthRows === frames.length;
   if (invalidRows > 0) notes.push(`拒绝了 ${invalidRows} 行关键列缺失/非有限样本（不会当成 0 参与解算）`);
   if (truthRows > 0 && !hasTruth) {
+    for (const frame of frames) delete frame.qTrue;
     notes.push(`外部真值列只覆盖 ${truthRows}/${frames.length} 帧：为避免误差基准中途切换，本次不启用外部真值`);
   }
 
@@ -437,5 +454,5 @@ export function parseImuCsv(text: string, maxRows = 200000): ReplayParseResult {
     frames.some((f) => Math.hypot(...(role === "gyro" ? f.gyroDps : f.accelMs2)) > 1e-9);
   if (!anyNonZero("accel")) notes.push("加速度计列全是 0：检查列映射或单位");
   if (!anyNonZero("gyro")) notes.push("陀螺仪列全是 0：检查列映射或单位");
-  return { frames, mapping, skipped, invalidRows, hasTruth, imuCalibrated, notes };
+  return { frames, mapping, skipped, invalidRows, hasTruth, imuCalibrated, notes, truncated };
 }

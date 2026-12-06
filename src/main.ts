@@ -26,7 +26,6 @@ import { ArrowHelper, Color, Group, Material, Matrix4, Mesh, Vector3 } from "thr
 import { selectViewAction } from "./ui/view-action";
 import { applyViewDom, narrateGimbal, type UiView } from "./ui/mode";
 import { errorText } from "./core/html-escape";
-import { buildDocIndex, hitsHtml, MIN_QUERY_LENGTH, movedSelection, searchDocBlocks, type DocBlock } from "./ui/doc-search";
 import { applyFontTier, isFontTier, loadFontTier, saveFontTier } from "./ui/preferences";
 import { createFormulaCopy, formulaText, selectFormulaText } from "./ui/formula-copy";
 import { Gauss, mulberry32 } from "./core/rng";
@@ -80,7 +79,6 @@ import {
   type ArchiveRunInfo,
   type ExperimentArchive,
 } from "./core/experiment-archive";
-import { batchRowsHtml, batchStatusText } from "./ui/batch-table";
 import {
   accelResultHtml,
   accelStatusText,
@@ -359,7 +357,7 @@ let taskStripApi: TaskStripApi | null = null;
 let configRevision = 0;
 function bumpConfigRevision(): void {
   configRevision += 1;
-  queueMicrotask(() => comparisonPanel?.markStaleIfChanged());
+  queueMicrotask(() => { comparisonPanel?.markStaleIfChanged(); tuningPanel?.markStale(); });
 }
 const onConfigEdit = (ev: Event): void => {
   const el = ev.target;
@@ -1232,12 +1230,12 @@ bindSlider(
   },
   (v) => (v < 0.005 ? "关" : `${(v * 8).toFixed(1)}μT`),
 );
-bindSlider("mahony-kp", (v) => (mahony.kp = v), (v) => v.toFixed(2));
-bindSlider("mahony-ki", (v) => (mahony.ki = v), (v) => v.toFixed(2));
-bindSlider("madg-beta", (v) => (madg.beta = v), (v) => v.toFixed(2));
-bindSlider("comp-alpha", (v) => (comp.alpha = v), (v) => v.toFixed(2));
-bindSlider("kalman-proc", (v) => (kalman.gyroNoiseDps = v), (v) => `${v.toFixed(2)}°/s`);
-bindSlider("kalman-obs", (v) => (kalman.obsNoise = v), (v) => v.toFixed(3) + "g");
+const mahonyKp = bindSlider("mahony-kp", (v) => (mahony.kp = v), (v) => v.toFixed(2));
+const mahonyKi = bindSlider("mahony-ki", (v) => (mahony.ki = v), (v) => v.toFixed(2));
+const madgBeta = bindSlider("madg-beta", (v) => (madg.beta = v), (v) => v.toFixed(2));
+const compAlpha = bindSlider("comp-alpha", (v) => (comp.alpha = v), (v) => v.toFixed(2));
+const kalmanProc = bindSlider("kalman-proc", (v) => (kalman.gyroNoiseDps = v), (v) => `${v.toFixed(2)}°/s`);
+const kalmanObs = bindSlider("kalman-obs", (v) => (kalman.obsNoise = v), (v) => v.toFixed(3) + "g");
 // 陀螺刻度误差 / 安装失准 / 群延迟：速率相关误差与非理想时延（确定性建模）
 bindSlider("imu-gyro-scale", (v) => { imuParams.gyroScaleErr = v / 100; onImuManual(); }, (v) => (v < 0.05 ? "关" : `${v.toFixed(1)}%`));
 bindSlider("imu-gyro-misalign", (v) => { imuParams.gyroMisalign = v / 100; onImuManual(); }, (v) => (v < 0.05 ? "关" : `${v.toFixed(1)}%`));
@@ -3201,8 +3199,9 @@ for (const id of ["att-canvas", "err-canvas", "imu-canvas"]) {
     if (!diagnosticsApi?.state().reviewActive) setSharedCursor(null);
   });
 }
+const tuningWorkbench = document.querySelector<HTMLDialogElement>("#tuning-workbench");
 window.addEventListener("keydown", (e) => {
-  if (state.playing || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+  if (tuningWorkbench?.open || state.playing || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
   const target = e.target as HTMLElement | null;
   if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
   const { t0, t1 } = attChart.timeRange();
@@ -3741,13 +3740,14 @@ async function runBatch(): Promise<void> {
   const myGen = ++batchGeneration;
   const stale = (): boolean => batchGeneration !== myGen;
   let runner: RunnerModule;
+  let batchTable: typeof import("./ui/batch-table");
   try {
-    runner = await loadRunner();
+    [runner, batchTable] = await Promise.all([loadRunner(), import("./ui/batch-table")]);
   } catch (err) {
     if (!stale()) {
       batchRunning = false;
       btn.textContent = "运行批量评测";
-      status.textContent = "批量评测失败：运行内核加载失败";
+      status.textContent = "批量评测失败：运行内核或表格模块加载失败";
       toast(`批量评测失败：${errorText(err)}`, "#f85149");
     }
     return;
@@ -3761,11 +3761,11 @@ async function runBatch(): Promise<void> {
     batchLastMode = mode;
     batchCompletedResult = { generation: myGen, seeds: res.seeds.slice(), summary: res.summary.map((row) => ({ ...row })) };
     // 表格与状态文案在 ui/batch-table.ts（纯函数，可被 Node 断言"7 列口径/口径措辞"）
-    body.innerHTML = batchRowsHtml(
+    body.innerHTML = batchTable.batchRowsHtml(
       res.summary,
       ests.map((e) => ({ id: e.id, label: e.label, color: e.color, isRef: state.real && e.id === "mahony" })),
     );
-    status.textContent = batchStatusText({
+    status.textContent = batchTable.batchStatusText({
       count,
       durationSec: durText,
       baseSeed: config.seed,
@@ -4989,6 +4989,7 @@ document.addEventListener("click", (e) => {
   if (button instanceof HTMLElement) button.blur();
 }, true);
 window.addEventListener("keydown", (e) => {
+  if (tuningWorkbench?.open) return; // 不截获模态内按键；Esc 由原生 dialog 处理。
   // Ctrl/⌘ + K：任何位置都能唤起文档搜索（文档层没开就顺便打开）
   if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
     e.preventDefault();
@@ -5138,27 +5139,48 @@ function jumpToHash(target: HTMLElement, focus = false): void {
  * 文档全文搜索（SW-12 拆出到 `ui/doc-search.ts`）：索引/打分/片段/HTML 都在那边是纯函数，
  * 这里只做装配——什么时候建索引、怎么把结果写进容器、按键怎么走。
  */
-let docBlocks: DocBlock[] | null = null;
-
-function ensureDocIndex(): DocBlock[] {
-  if (!docBlocks) docBlocks = buildDocIndex(docPageEls);
-  return docBlocks;
+let docBlocks: import("./ui/doc-search").DocBlock[] | null = null;
+type DocSearchModule = typeof import("./ui/doc-search");
+let docSearch: DocSearchModule | null = null;
+let docSearchLoading: Promise<DocSearchModule> | null = null;
+let searchGeneration = 0;
+function ensureDocSearch(): Promise<DocSearchModule> {
+  return docSearch ? Promise.resolve(docSearch) : docSearchLoading ??= import("./ui/doc-search")
+    .then((module) => (docSearch = module));
 }
 
 const searchInput = document.getElementById("docs-search-input") as HTMLInputElement | null;
 const searchHits = document.getElementById("docs-search-hits");
 
-function renderSearchHits(query: string): void {
+async function renderSearchHits(query: string): Promise<void> {
   if (!searchInput || !searchHits) return;
   const q = query.trim();
-  if (q.length < MIN_QUERY_LENGTH) {
+  const mine = ++searchGeneration;
+  if (!q) {
     searchHits.classList.add("hidden");
     searchHits.innerHTML = "";
     return;
   }
-  const hits = searchDocBlocks(ensureDocIndex(), q);
+  let module: DocSearchModule;
+  try {
+    module = await ensureDocSearch();
+  } catch {
+    if (mine === searchGeneration) {
+      searchHits.classList.add("hidden");
+      searchHits.innerHTML = "";
+    }
+    return;
+  }
+  if (mine !== searchGeneration) return;
+  if (q.length < module.MIN_QUERY_LENGTH) {
+    searchHits.classList.add("hidden");
+    searchHits.innerHTML = "";
+    return;
+  }
+  if (!docBlocks) docBlocks = module.buildDocIndex(docPageEls);
+  const hits = module.searchDocBlocks(docBlocks, q);
   searchHits.classList.remove("hidden");
-  searchHits.innerHTML = hitsHtml(hits, q);
+  searchHits.innerHTML = module.hitsHtml(hits, q);
 }
 
 /** 点击结果：切到该页并滚到对应章节（复用统一的锚点跳转） */
@@ -5177,13 +5199,13 @@ searchHits?.addEventListener("click", (e) => {
   if (searchInput) searchInput.blur();
 });
 
-searchInput?.addEventListener("input", () => renderSearchHits(searchInput.value));
+searchInput?.addEventListener("input", () => void renderSearchHits(searchInput.value));
 searchInput?.addEventListener("keydown", (e) => {
   const items = [...(searchHits?.querySelectorAll<HTMLElement>(".dsh-item") ?? [])];
   const cur = items.findIndex((el) => el.getAttribute("aria-selected") === "true");
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    const next = movedSelection(cur, items.length, e.key);
+    const next = docSearch ? docSearch.movedSelection(cur, items.length, e.key) : -1;
     if (next < 0) return;
     items.forEach((el, i) => el.setAttribute("aria-selected", String(i === next)));
     items[next]?.scrollIntoView({ block: "nearest" });
@@ -5200,13 +5222,13 @@ searchInput?.addEventListener("keydown", (e) => {
     if (searchInput.value) {
       e.stopPropagation();
       searchInput.value = "";
-      renderSearchHits("");
+      void renderSearchHits("");
       searchInput.blur();
     }
   }
 });
 // 聚焦到搜索框时把已有结果带回来（从别处回来接着改）
-searchInput?.addEventListener("focus", () => renderSearchHits(searchInput.value));
+searchInput?.addEventListener("focus", () => void renderSearchHits(searchInput.value));
 for (const container of [docPagesEl, chapterToc]) {
   container.addEventListener("click", (e) => {
     const a = (e.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
@@ -7723,6 +7745,34 @@ document.getElementById("btn-diag-report-import")?.addEventListener("click", () 
   void ensureReportPanel().then((api) => api.pickFile()).catch(() => { /* 已提示 */ });
 });
 
+// ---------- 调参工作台：打开时加载，运行时才创建 Worker ----------
+type TuningPanelApi = import("./ui/tuning-panel").TuningPanelApi;
+let tuningPanel: TuningPanelApi | null = null;
+const tuningPanelMount = lazyMount(() => import("./ui/tuning-entry")
+  .then(({ mountTuningEntry }) => {
+    tuningPanel = mountTuningEntry({
+      currentConfig: () => currentExperimentConfig(10),
+      writeParameter: (key, value) => ({ kp: mahonyKp, ki: mahonyKi, beta: madgBeta, alpha: compAlpha,
+        gyroNoiseDps: kalmanProc, obsNoise: kalmanObs })[key].set(value),
+      notifyApplied: bumpConfigRevision,
+      revision: () => `${configRevision}/${connectionGeneration}/${sourceIntent}`,
+      element: (id) => document.getElementById(id),
+      buildId: () => BUILD_IDENTITY.buildId ?? "unknown",
+    });
+    return tuningPanel;
+  }), lazyFailure("AI 辅助调参加载失败"));
+function ensureTuningPanel(): Promise<TuningPanelApi> {
+  return tuningPanelMount(tuningPanel);
+}
+const openTuningWorkbench = async (): Promise<boolean> => {
+  const panel = await ensureTuningPanel();
+  panel.open();
+  return true;
+};
+document.getElementById("btn-tuning-open")?.addEventListener("click", () => {
+  void openTuningWorkbench().catch(() => { /* 已提示 */ });
+});
+// 故意不做空闲预取：阶段 0 要验证冷启动不下载调参代码。
 const openLazy = (ensure: () => Promise<unknown>): (() => Promise<boolean>) =>
   async () => { await ensure(); return true; };
 
@@ -8151,6 +8201,10 @@ const openLazy = (ensure: () => Promise<unknown>): (() => Promise<boolean>) =>
     submitPrediction: async (answer: PredictionAnswer) => (await ensureLearningPanel()).submitPrediction(answer),
     run: async () => (await ensureLearningPanel()).run(),
     reset: async (): Promise<void> => (await ensureLearningPanel()).reset(),
+  },
+  tuning: {
+    open: openTuningWorkbench,
+    state: () => tuningPanel?.state() ?? null,
   },
   task: {
     open: openLazy(ensureTaskStrip),

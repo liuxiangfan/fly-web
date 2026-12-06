@@ -1141,6 +1141,8 @@ body[data-view="quat"] .section-metrics { display: none; }
    - 任务条/参数反馈是其它视图学习任务的状态残留，纯展示层隐藏，切回原视图自动恢复。
    - #chart-cursor 是图表游标读数占位行，图表隐藏后不再保留空白（须 !important
      覆盖 #chart-cursor.hidden 的 display:block）。 */
+body[data-view="gimbal"] #btn-tuning-open,
+body[data-view="quat"] #btn-tuning-open,
 body[data-view="gimbal"] #btn-serial-quick,
 body[data-view="quat"] #btn-serial-quick,
 body[data-view="gimbal"] #btn-export,
@@ -1180,6 +1182,7 @@ body[data-view="quat"] #chart-cursor { display: none !important; }
   transition: color var(--t-fast), border-color var(--t-fast), background var(--t-fast);
 }
 .pt-btn:hover { color: var(--text); border-color: var(--border-strong); background: var(--bg-hover); }
+#btn-tuning-open { flex: none; align-self: flex-start; }
 
 /* 当前学习任务条：非 .panel-section，不参与手风琴与深链 panels 列表 */
 .task-strip {
@@ -1653,6 +1656,112 @@ body[data-imu-mode="real"] .section-experiments .hint::before {
   gap: 9px;
 }
 .serial-baud-note { font-size: 0.7857rem; align-self: center; }
+
+/* ---- 调参工作台（原生 dialog；独立于右侧窄栏，避免控件与结果互相挤压） ---- */
+.tuning-dialog {
+  width: min(1180px, calc(100vw - 32px));
+  height: min(820px, calc(100vh - 32px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  color: var(--text);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.66);
+  overflow: hidden;
+}
+.tuning-dialog::backdrop { background: rgba(2, 6, 18, 0.72); }
+.tuning-shell { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.tuning-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.tuning-head h2 { margin: 0; font-size: 1.2rem; font-weight: 650; }
+.tuning-sub { margin: 4px 0 0; color: var(--text-faint); font-size: 0.86rem; }
+.tuning-body { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 0; }
+.tuning-side {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+  padding: 16px 18px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: rgba(10, 16, 32, 0.38);
+}
+.tuning-section { display: flex; flex-direction: column; gap: 8px; }
+.tuning-section h3 {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+.tuning-optional {
+  margin-left: 5px;
+  color: var(--text-faint);
+  font-size: 0.74rem;
+  font-weight: 400;
+}
+.tuning-main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.tuning-actionbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.tuning-action-state { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tuning-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.tuning-action-state strong { font-size: 1rem; }
+.tuning-scroll { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 16px 18px; overflow: auto; }
+.tuning-results { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.tuning-empty {
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  padding: 22px;
+  color: var(--text-faint);
+  text-align: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+}
+.tuning-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--border);
+}
+.tuning-ai-confirm { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.tuning-ai-card { padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--bg-raised); }
+.tuning-dialog [hidden] { display: none !important; }
+.tuning-dialog .btn.primary:not(:disabled):hover { background: var(--text); }
+.tuning-comparison { color: var(--text); font-size: 1.12rem; font-variant-numeric: tabular-nums; }
+#tuning-criteria-table { table-layout: fixed; }
+#tuning-criteria-table th, #tuning-criteria-table td { white-space: normal; overflow-wrap: anywhere; text-align: left; vertical-align: top; }
+#tuning-criteria-table th:last-child { width: 12%; }
+.tuning-results p, #tuning-ai > p { margin: 0; }
+#tuning-ai { align-items: flex-start; border-top: 1px solid var(--border); padding-top: 12px; }
+.tuning-candidate-list { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0; }
+.tuning-candidate-list label { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 0.85rem; }
+.tuning-candidate-list input { accent-color: var(--accent); }
+.tuning-ai-card details { margin-top: 10px; }
+.tuning-ai-card summary { cursor: pointer; color: var(--text-dim); font-size: 0.84rem; }
+.tuning-ai-card h5 { margin: 10px 0 2px; color: var(--text-dim); font-size: 0.84rem; font-weight: 600; }
+.tuning-ai-card ul { margin: 0; padding-left: 18px; color: var(--text-dim); font-size: 0.84rem; }
+#ai-result:empty { display: none; }
+@media (max-width: 900px) {
+  .tuning-dialog { width: calc(100vw - 12px); height: calc(100vh - 12px); }
+  .tuning-body { display: flex; flex-direction: column; overflow-y: auto; }
+  .tuning-side { flex: 0 0 auto; overflow: visible; border-right: none; border-bottom: 1px solid var(--border); }
+  .tuning-main { flex: 0 0 auto; min-height: 420px; }
+}
 
 /* ---- 惯性导航：位置漂移俯视图 + 读数表 ---- */
 #panel canvas#ins-canvas {

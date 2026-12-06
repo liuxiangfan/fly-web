@@ -53,6 +53,8 @@ export const chunkKind = (name) => {
   if (/^comparison-ui-/.test(name)) return "lazy-comparison-ui";
   if (/^diagnostics-ui-/.test(name)) return "lazy-diagnostics-ui";
   if (/^tools-ui-/.test(name)) return "lazy-tools-ui";
+  if (/^tuning-ui-/.test(name)) return "lazy-tuning-ui";
+  if (/^tuning-core-/.test(name)) return "lazy-tuning-core";
   if (/^experiments-|^challenges-/.test(name)) return "lazy-catalog";
   if (/^comparison-(panel|view|report|config)-|^task-strip-|^learning-panel-/.test(name)) return "lazy-comparison-ui";
   if (/^app-shared-/.test(name)) return "shared-app";

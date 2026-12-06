@@ -1,101 +1,122 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-20T10:07:31.506Z",
-  "sourceCommit": "7d5cf97fdddfb9f25d660d199075a3ec84006d30",
-  "sourceDigest": "ed0f78fb0e2f756be234f370b1954f11",
-  "distHash": "fd379a47f3f6d9f4",
-  "buildId": "ed0f78fb0e2f-fd379a47f3f6d9f4",
+  "generatedAt": "2026-12-06T07:37:43.356Z",
+  "sourceCommit": "9d32ed7f858e92372b940e9bce62f875eab3c704",
+  "sourceDigest": "33ce541864a41c7cf13a46d8820e57f3",
+  "distHash": "2b9e1311a7166393",
+  "buildId": "33ce541864a4-2b9e1311a7166393",
   "driftProblems": [],
   "note": "体积归因用的是一次**带 sourcemap 的独立重建**（临时目录，测完即删），不修改 dist/；chunk 级 raw/gzip 与 dist/ 同源同配置。",
   "chunks": [
     {
-      "name": "three-BL1vKiW6.js",
-      "file": "assets/three-BL1vKiW6.js",
+      "name": "three-D_W50uSF.js",
+      "file": "assets/three-D_W50uSF.js",
       "kind": "vendor-three",
-      "raw": 506943,
-      "gzip": 123454
+      "raw": 489546,
+      "gzip": 121875
     },
     {
-      "name": "index-D1Roi6gC.js",
-      "file": "assets/index-D1Roi6gC.js",
+      "name": "index-BgXqF2Rr.js",
+      "file": "assets/index-BgXqF2Rr.js",
       "kind": "main",
-      "raw": 174695,
-      "gzip": 65363
+      "raw": 168352,
+      "gzip": 63160
     },
     {
-      "name": "teaching-ui-XNzX37_g.js",
-      "file": "assets/teaching-ui-XNzX37_g.js",
+      "name": "teaching-ui-C3aqZK1i.js",
+      "file": "assets/teaching-ui-C3aqZK1i.js",
       "kind": "lazy-teaching-ui",
-      "raw": 129016,
-      "gzip": 44414
+      "raw": 128800,
+      "gzip": 44393
     },
     {
-      "name": "worker-core-Dla-SGmF.js",
-      "file": "assets/worker-core-Dla-SGmF.js",
+      "name": "worker-core-Dl_B8iRg.js",
+      "file": "assets/worker-core-Dl_B8iRg.js",
       "kind": "main",
-      "raw": 108446,
-      "gzip": 37910
+      "raw": 109781,
+      "gzip": 38253
     },
     {
-      "name": "diagnostics-ui-BxM8feTX.js",
-      "file": "assets/diagnostics-ui-BxM8feTX.js",
+      "name": "tuning-core-B5kQkVbf.js",
+      "file": "assets/tuning-core-B5kQkVbf.js",
+      "kind": "lazy-tuning-core",
+      "raw": 58957,
+      "gzip": 20870
+    },
+    {
+      "name": "diagnostics-ui-BKpf9f0w.js",
+      "file": "assets/diagnostics-ui-BKpf9f0w.js",
       "kind": "lazy-diagnostics-ui",
-      "raw": 55932,
-      "gzip": 18916
+      "raw": 55878,
+      "gzip": 18904
     },
     {
-      "name": "runner-BfRBXFuN.js",
-      "file": "assets/runner-BfRBXFuN.js",
+      "name": "tuning-ui-DZxpctAZ.js",
+      "file": "assets/tuning-ui-DZxpctAZ.js",
+      "kind": "lazy-tuning-ui",
+      "raw": 27713,
+      "gzip": 12000
+    },
+    {
+      "name": "runner-BErwOj98.js",
+      "file": "assets/runner-BErwOj98.js",
       "kind": "shared-runner",
-      "raw": 11492,
-      "gzip": 4921
+      "raw": 13779,
+      "gzip": 5515
     },
     {
-      "name": "tools-ui-B8uHPr81.js",
-      "file": "assets/tools-ui-B8uHPr81.js",
+      "name": "tools-ui-B6qr-V7p.js",
+      "file": "assets/tools-ui-B6qr-V7p.js",
       "kind": "lazy-tools-ui",
-      "raw": 5884,
-      "gzip": 2784
+      "raw": 9156,
+      "gzip": 4534
     },
     {
-      "name": "app-shared-BHeTgDev.js",
-      "file": "assets/app-shared-BHeTgDev.js",
+      "name": "app-shared-CeoRtNyJ.js",
+      "file": "assets/app-shared-CeoRtNyJ.js",
       "kind": "shared-app",
-      "raw": 4245,
-      "gzip": 2098
+      "raw": 9504,
+      "gzip": 3802
     },
     {
-      "name": "comparison.worker-Cvuj48tH.js",
-      "file": "assets/comparison.worker-Cvuj48tH.js",
+      "name": "comparison.worker-DnxE5LaM.js",
+      "file": "assets/comparison.worker-DnxE5LaM.js",
       "kind": "worker-entry",
-      "raw": 1993,
-      "gzip": 988
+      "raw": 1988,
+      "gzip": 987
     },
     {
-      "name": "batch.worker-2PagLWFM.js",
-      "file": "assets/batch.worker-2PagLWFM.js",
+      "name": "batch.worker-BXAZa2J9.js",
+      "file": "assets/batch.worker-BXAZa2J9.js",
       "kind": "worker-entry",
-      "raw": 1355,
-      "gzip": 679
+      "raw": 1352,
+      "gzip": 676
     },
     {
       "name": "sw.js",
       "file": "sw.js",
       "kind": "service-worker",
-      "raw": 1368,
-      "gzip": 651
+      "raw": 1402,
+      "gzip": 661
+    },
+    {
+      "name": "tuning.worker-Dp0zlXpA.js",
+      "file": "assets/tuning.worker-Dp0zlXpA.js",
+      "kind": "worker-entry",
+      "raw": 114,
+      "gzip": 112
     }
   ],
   "totals": {
-    "gzipSum": 302178,
-    "rawSum": 1001369,
-    "files": 11
+    "gzipSum": 335742,
+    "rawSum": 1076322,
+    "files": 14
   },
   "mainAttribution": {
     "groups": [
       {
         "group": "装配层(main.ts)",
-        "sourceBytes": 375741
+        "sourceBytes": 381497
       },
       {
         "group": "场景渲染",
@@ -103,18 +124,14 @@
       },
       {
         "group": "界面",
-        "sourceBytes": 28756
-      },
-      {
-        "group": "数据通路/存档",
-        "sourceBytes": 14225
+        "sourceBytes": 20419
       }
     ],
     "topModules": [
       {
         "module": "main.ts",
         "group": "装配层(main.ts)",
-        "bytes": 375741
+        "bytes": 381497
       },
       {
         "module": "scene/quatview.ts",
@@ -125,11 +142,6 @@
         "module": "scene/gimbal.ts",
         "group": "场景渲染",
         "bytes": 19210
-      },
-      {
-        "module": "core/archive-ui.ts",
-        "group": "数据通路/存档",
-        "bytes": 14225
       },
       {
         "module": "scene/setup.ts",
@@ -147,11 +159,6 @@
         "bytes": 6794
       },
       {
-        "module": "ui/doc-search.ts",
-        "group": "界面",
-        "bytes": 5414
-      },
-      {
         "module": "ui/ins-view.ts",
         "group": "界面",
         "bytes": 3986
@@ -160,11 +167,6 @@
         "module": "ui/formula-copy.ts",
         "group": "界面",
         "bytes": 3379
-      },
-      {
-        "module": "ui/batch-table.ts",
-        "group": "界面",
-        "bytes": 2923
       },
       {
         "module": "scene/labels.ts",
@@ -185,6 +187,16 @@
         "module": "scene/rounded-box.ts",
         "group": "场景渲染",
         "bytes": 1077
+      },
+      {
+        "module": "ui/mode.ts",
+        "group": "界面",
+        "bytes": 1003
+      },
+      {
+        "module": "ui/b64.ts",
+        "group": "界面",
+        "bytes": 752
       }
     ]
   }
