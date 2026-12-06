@@ -6,11 +6,15 @@
 >
 > 新增一轮里程碑时：在本文件顶部加一节（倒序），同步 PROJECT-STATE 的当前状态与验证入口。
 
-## 2026-12-06 · v0.5.0 发布准备
+## 2026-12-06 · v0.5.0 发布验收
 
 - 所有者授权提交、推送、部署并发布新 Release；远端最新正式版本为 `v0.4.0`，本次四算法调参功能按新增能力发布为 `v0.5.0`。
 - 中英文 README 同步为桌面自学入口，精简功能列表，补齐本地对照／有限 AI／独立验证／显式应用步骤、本机代理 PowerShell 启动示例、World 合成日志工作台截图及真实能力边界；保留唯一 facts 区域与实测验证数字。
-- CI 冒烟分片和部署工作流的完整套件上传步骤显式允许隐藏文件，确保 `.audit-smoke` 中的结构化报告可下载复核；判定和门槛不变。发布结果待 PR、CI、线上身份与部署后 smoke 验收后登记。
+- CI 冒烟分片和部署工作流的完整套件上传步骤显式允许隐藏文件，确保 `.audit-smoke` 中的结构化报告可下载复核；判定和门槛不变。
+- 功能提交 `bf25f35`、修复／README 提交 `590bb7a` 已通过 [PR #10](https://github.com/liuxiangfan/fly-web/pull/10) 合入 `master`，代码合并 SHA 为 `24fc2692f870ba602ea87ed9e597e319f762aedb`。PR 的 [CI 47645063097](https://github.com/liuxiangfan/fly-web/actions/runs/47645063097) gate、app 108/108、devices 21/21，以及 [部署验证 47645063173](https://github.com/liuxiangfan/fly-web/actions/runs/47645063173) verify、完整套件129/129全部通过；下载报告逐项核对完整集合、零warning及测试合并提交 `de0891e2a5581e4cc8b944ea3321d79308b779c7` 身份。
+- [生产部署 47646308122](https://github.com/liuxiangfan/fly-web/actions/runs/47646308122) 的 verify、deploy、smoke-suite 全部通过，完整套件129/129、0 FAIL、0 warning。线上源码摘要 `1ac59bf910763654f2913fcee5331f15`（147文件）、构建 `1ac59bf91076-f103e20db778e72f`；Git blob独立重算匹配，提交前本机摘要 `a1eb…` 因CRLF／LF字节差异不与CI混用。自动部署后smoke和本机独立smoke均确认HTTP200、提交与页面／HTTP buildId一致、时钟推进、五行评测、Canvas存在、控制台错误0。
+- 线上真实GUI额外核对四算法入口、打开工作台、切换ESKF与760 px布局；4张截图逐张Read，无阻断，console error/pageerror 0、ReadPixels性能警告4，未请求AI或在公网重跑调参。完整日志、报告与截图位于 `D:/test-artifacts/quaternion-attitude/contracts/publish-v050-LFzZok/`，CI下载原件位于 `ci-downloads/v050-*`。预算19/19、未调线；未新增600 s长稳、真机或真实模型请求。
+- 本次回填只修改文档；最终 [v0.5.0 Release](https://github.com/liuxiangfan/fly-web/releases/tag/v0.5.0) 固定到回填后的完整提交SHA，再核对该次自动部署与线上构建身份，不复用代码合并提交的产物ID。
 
 ## 2026-12-06 · 发布准备：shader 减重与工作台窄窗口修复
 
