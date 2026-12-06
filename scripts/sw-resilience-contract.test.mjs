@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => readFileSync(resolve(root, file), "utf8");
@@ -60,6 +61,26 @@ test("build-provenance 单独 network-first，不做旧壳兜底", () => {
 test("导航 network-first 与 /assets cache-first 规则仍在", () => {
   assert.match(fetch, /req\.mode === "navigate"[\s\S]*networkFirst\(req, cache\)/);
   assert.match(fetch, /url\.pathname\.startsWith\("\/assets\/"\)[\s\S]*cacheFirst\(req, cache\)/);
+});
+
+test("AI 会话和建议请求不进入离线缓存，即使浏览器已缓存了旧会话", () => {
+  const listeners = new Map();
+  let opened = 0;
+  const origin = "http://127.0.0.1:8787";
+  runInNewContext(sw, {
+    self: { location: { origin }, addEventListener: (type, fn) => listeners.set(type, fn) }, URL,
+    caches: { open: () => { opened++; return Promise.resolve({ match: async () => ({ token: "old-session" }) }); } },
+    fetch: async () => { throw new Error("模拟离线"); },
+  });
+  const dispatch = (method, path) => {
+    let response;
+    listeners.get("fetch")({ request: { method, url: origin + path }, respondWith(value) { response = value; } });
+    return response;
+  };
+  assert.equal(dispatch("GET", "/api/ai/session"), undefined);
+  assert.equal(dispatch("POST", "/api/ai/advise"), undefined);
+  assert.equal(opened, 0, "会话不能读取或写入站点缓存");
+  assert.ok(dispatch("GET", "/assets/tool-test.js"), "静态资源仍由 SW 处理");
 });
 
 // 更新横幅、一次性刷新与离线预热

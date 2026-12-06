@@ -19,6 +19,7 @@ import {
   KalmanEstimator,
   createEstimators,
   type Estimator,
+  type EstimatorTelemetry,
 } from "../estimators";
 import {
   cloneExperimentConfig,
@@ -45,6 +46,8 @@ export interface EstimatorRunMetrics {
   p95: number;
   /** 稳态窗口（末段 40%）RMSE：与全程 RMSE 分开，避免启动暂态主导均值 */
   steadyRmse: number;
+  /** 互补滤波的稳态误差角标准差（度）；与稳态 RMSE 使用同一窗口，不参与排序。 */
+  steadyErrorStdDeg?: number;
   /** 稳态窗口实际起点（秒，相对运行起点）；= 末段 40% 的切点或配置的绝对起点 */
   steadyFromSec?: number;
   /** 分位数是否来自时间均匀子集（样本数超过 STATS_CAP 时为 true；短跑为 false/undefined） */
@@ -62,13 +65,36 @@ export interface EstimatorRunMetrics {
   convergedAt: number | null;
   /** 观测被拒帧数（三家固定增益算法按 detail.gateMode 统计；卡尔曼不适用时为 0） */
   gateRejects: number;
-  /** 卡尔曼专有：姿态 NEES 均值（仅仿真真值可用；其它算法为 NaN） */
+  /** 卡尔曼专有：姿态 NEES 均值（姿态真值可用时；其它算法不输出） */
   neesThetaMean?: number;
   /** 卡尔曼专有：零偏 NEES 均值 */
   neesBiasMean?: number;
-  /** 卡尔曼专有：重力/磁观测 NIS 均值 */
+  /** 卡尔曼专有：姿态/零偏 NEES 各自的有限非负样本数；缺失值不补零。 */
+  neesAttCount?: number;
+  neesBiasCount?: number;
+  /** 卡尔曼专有：重力/磁观测的门控前 NIS 均值，含门控拒绝，不含 disabled/invalid。 */
   nisAccelMean?: number;
   nisMagMean?: number;
+  nisAccelCount?: number;
+  nisMagCount?: number;
+  /** 与 steadyRmse 使用同一预定窗口；各通道独立累计，无有效样本时均值为 NaN、计数为 0。 */
+  steadyNeesAttMean?: number;
+  steadyNeesAttCount?: number;
+  steadyNeesBiasMean?: number;
+  steadyNeesBiasCount?: number;
+  steadyNisAccelMean?: number;
+  steadyNisAccelCount?: number;
+  steadyNisMagMean?: number;
+  steadyNisMagCount?: number;
+  /** 全程实际门控拒绝次数；不含禁用、无效观测或求解退化，独立于 NIS 有效样本数。 */
+  nisAccelRejectedCount?: number;
+  nisMagRejectedCount?: number;
+  /** 异常二次型数 + 启用数值健康检查时失败的状态检查点数；同一步可有多次。 */
+  numericalFaults?: number;
+  /** 已启用完整 q/bias/P 检查且至少执行过一次解算；false 不代表数值健康。 */
+  numericalHealthChecked?: boolean;
+  /** 仅异常恢复导致的协方差重置；当前无此恢复分支，恒为 0，正常 G·P·Gᵀ/初始对准不计。 */
+  covarianceResets?: number;
   /** 重力观测实际接受比例（%），衡量门控激进程度 */
   accelAcceptPct?: number;
 }
@@ -127,6 +153,8 @@ export interface RunHooks {
   shouldCancel?: () => boolean;
   /** 积分循环已结束、指标收尾尚未开始；用于区分停止与 Promise 返回时点。 */
   onStop?: () => void;
+  /** 调参安全检查：输入/预测/逐观测后检查卡尔曼 q、bias 与完整 P；只读，不改变滤波。 */
+  trackNumericalHealth?: boolean;
   /** **自检专用**：覆盖 STATS_CAP，用来验证「样本截断不改变均值/稳态/分位数口径」 */
   statsCapOverride?: number;
 }
@@ -255,6 +283,13 @@ function prepareRun(configIn: ExperimentConfig) {
  */
 export const STATS_RESERVOIR_CAP = 20_000;
 
+interface ConsistencyMoments {
+  sum: number;
+  count: number;
+  steadySum: number;
+  steadyCount: number;
+}
+
 /**
  * 运行期误差跟踪（内存有界：均值/均方/峰值走增量累加，序列只留前 STATS_CAP 个样本）。
  *
@@ -277,6 +312,8 @@ export class MetricAccumulator {
   /** 稳态窗口的**精确**累计（切点在第一个样本处按预定窗口算好后固定，见 `steadyCutSec`） */
   private steadySq = 0;
   private steadyN = 0;
+  private steadyMean = 0;
+  private steadyM2 = 0;
   private steadyCutSec = NaN;
   private seen = 0;
   /** 真实的首/末样本时刻（**不能**从 errors/times 取：截断后那只到第 cap 个样本） */
@@ -292,6 +329,7 @@ export class MetricAccumulator {
    */
   private readonly plannedEndSec: number;
   private readonly steadyFromSec: number | null;
+  private readonly trackSteadySpread: boolean;
 
   // 增量累加（与逐点 reduce 的求和顺序一致，短跑结果逐位相同）
   private sum = 0;
@@ -301,13 +339,11 @@ export class MetricAccumulator {
   private yawSumSq = 0;
   private tiltSo3SumSq = 0;
   private yawSo3SumSq = 0;
-  private neesThetaSum = 0;
-  private neesThetaN = 0;
-  private neesBiasSum = 0;
-  private nisAccelSum = 0;
-  private nisAccelN = 0;
-  private nisMagSum = 0;
-  private nisMagN = 0;
+  private readonly neesAtt: ConsistencyMoments = { sum: 0, count: 0, steadySum: 0, steadyCount: 0 };
+  private readonly neesBias: ConsistencyMoments = { sum: 0, count: 0, steadySum: 0, steadyCount: 0 };
+  private readonly nisAccel: ConsistencyMoments = { sum: 0, count: 0, steadySum: 0, steadyCount: 0 };
+  private readonly nisMag: ConsistencyMoments = { sum: 0, count: 0, steadySum: 0, steadyCount: 0 };
+  private lastSampleSec = NaN;
 
   /** 只读诊断（测试与长跑巡检用）：容器当前长度与容量，实现里不参与任何计算 */
   diagnostics(): {
@@ -336,8 +372,12 @@ export class MetricAccumulator {
   accelAccepted = 0;
   samples = 0;
   gateRejects = 0;
+  nisAccelRejectedCount = 0;
+  nisMagRejectedCount = 0;
+  numericalFaults = 0;
 
-  constructor(opts: { capOverride?: number; plannedEndSec?: number; steadyFromSec?: number | null } = {}) {
+  constructor(opts: { capOverride?: number; plannedEndSec?: number; steadyFromSec?: number | null; trackSteadySpread?: boolean } = {}) {
+    this.trackSteadySpread = opts.trackSteadySpread === true;
     this.cap = opts.capOverride && opts.capOverride > 0 ? Math.floor(opts.capOverride) : STATS_CAP;
     this.plannedEndSec = Number.isFinite(opts.plannedEndSec) ? (opts.plannedEndSec as number) : NaN;
     this.steadyFromSec = opts.steadyFromSec ?? null;
@@ -347,6 +387,20 @@ export class MetricAccumulator {
   /** 蓄水池抽样用确定性 RNG（同 seed 的长跑分位数可复现） */
   setReservoirSeed(seed: number): void {
     this.resRng = mulberry32(seed >>> 0);
+  }
+
+  /** 仅记录解算时刻与观测分母；无姿态真值时仍能累计诊断，不伪造误差样本。 */
+  observe(t: number): void {
+    this.lastSampleSec = t;
+    this.samples++;
+    if (!Number.isFinite(this.steadyCutSec)) {
+      const start = Number.isFinite(this.tFirst) ? this.tFirst : t;
+      const plannedEnd = Number.isFinite(this.plannedEndSec) ? this.plannedEndSec : t;
+      this.steadyCutSec =
+        this.steadyFromSec !== null && Number.isFinite(this.steadyFromSec)
+          ? Math.max(start, this.steadyFromSec)
+          : start + (plannedEnd - start) * 0.6;
+    }
   }
 
   /**
@@ -375,17 +429,16 @@ export class MetricAccumulator {
     } else if (t < this.tFirst) {
       this.tFirst = t;
     }
-    // 稳态窗口：切点在首个样本处按「预定窗口」固定，之后逐样本精确累计（无桶、无近似）
-    if (!Number.isFinite(this.steadyCutSec)) {
-      const plannedEnd = Number.isFinite(this.plannedEndSec) ? this.plannedEndSec : t;
-      this.steadyCutSec =
-        this.steadyFromSec !== null && Number.isFinite(this.steadyFromSec)
-          ? Math.max(this.tFirst, this.steadyFromSec)
-          : this.tFirst + (plannedEnd - this.tFirst) * 0.6;
-    }
+    this.observe(t);
+    // 稳态窗口逐样本精确累计；observe() 与无真值诊断共用同一预定切点。
     if (t >= this.steadyCutSec) {
       this.steadySq += errDeg * errDeg;
       this.steadyN++;
+      if (this.trackSteadySpread) {
+        const delta = errDeg - this.steadyMean;
+        this.steadyMean += delta / this.steadyN;
+        this.steadyM2 += delta * (errDeg - this.steadyMean);
+      }
     }
     // 定长蓄水池（Algorithm R）：第 i 个样本以 CAP/i 的概率替换某个槽位
     this.resSeen++;
@@ -406,26 +459,57 @@ export class MetricAccumulator {
       this.truncated = true;
     }
     this.tracker.add(errDeg, t);
-    this.samples++;
   }
 
-  /** 卡尔曼专用的均值类统计（只需要均值，不保留序列） */
-  addNees(theta: number, bias: number): void {
-    if (Number.isFinite(theta)) {
-      this.neesThetaSum += theta;
-      this.neesThetaN++;
-      this.neesBiasSum += Number.isFinite(bias) ? bias : 0;
+  /** 缺省值表示未计算；已计算但非有限/负的二次型是故障，不能补零或计入有效分母。 */
+  private addQuadratic(stat: ConsistencyMoments, value: number | undefined, t: number): void {
+    if (value === undefined) return;
+    if (!Number.isFinite(value) || value < 0) {
+      this.numericalFaults++;
+      return;
+    }
+    stat.sum += value;
+    stat.count++;
+    if (t >= this.steadyCutSec) {
+      stat.steadySum += value;
+      stat.steadyCount++;
     }
   }
-  addNis(accel: number, mag: number): void {
-    if (Number.isFinite(accel)) {
-      this.nisAccelSum += accel;
-      this.nisAccelN++;
+
+  /** 卡尔曼专用：姿态、零偏独立累计；先 add()，以共用同一预定稳态窗口。 */
+  addNees(theta: number | undefined, bias: number | undefined, t = this.lastSampleSec): void {
+    this.addQuadratic(this.neesAtt, theta, t);
+    this.addQuadratic(this.neesBias, bias, t);
+  }
+  /** NIS 在门控前计算；禁用/无效/未评估不入样本，也不把正常缺失记为故障。 */
+  addNis(
+    accel: number | undefined,
+    mag: number | undefined,
+    t = this.lastSampleSec,
+    states: Pick<EstimatorTelemetry, "accelState" | "magState"> = {},
+  ): void {
+    const evaluated = (state: EstimatorTelemetry["accelState"]): boolean =>
+      state !== "disabled" && state !== "invalid" && state !== "unrecorded" && state !== "not-applicable";
+    if (evaluated(states.accelState)) {
+      if (states.accelState === "rejected") this.nisAccelRejectedCount++;
+      this.addQuadratic(this.nisAccel, accel, t);
     }
-    if (Number.isFinite(mag)) {
-      this.nisMagSum += mag;
-      this.nisMagN++;
+    if (evaluated(states.magState)) {
+      if (states.magState === "rejected") this.nisMagRejectedCount++;
+      this.addQuadratic(this.nisMag, mag, t);
     }
+  }
+
+  /** 复用估计器诊断 API；缺 bias 真值只取姿态通道，不把未知 bias 当作 0。 */
+  addKalmanDiagnostics(k: KalmanEstimator, t: number, reference?: Quat, trueBiasRad?: V3): void {
+    if (reference) {
+      const ne = k.neesAgainst(reference, trueBiasRad ?? [NaN, NaN, NaN]);
+      this.addNees(ne.theta, trueBiasRad === undefined ? undefined : ne.bias, t);
+    }
+    const d = k.telemetry.detail;
+    this.addNis(d.nisAccel, d.nisMag, t, k.telemetry);
+    this.numericalFaults += k.numericalFaults;
+    if (k.telemetry.accelAccepted) this.accelAccepted++;
   }
 
   /**
@@ -466,6 +550,8 @@ export class MetricAccumulator {
       p50,
       p95,
       steadyRmse,
+      ...(this.trackSteadySpread && this.steadyN > 0
+        ? { steadyErrorStdDeg: Math.sqrt(Math.max(0, this.steadyM2 / this.steadyN)) } : {}),
       steadyFromSec: cut,
       /** 分位数是否来自定长蓄水池（样本数超过 STATS_CAP 时为 true） */
       percentileApprox: this.truncated,
@@ -477,12 +563,29 @@ export class MetricAccumulator {
       yawSo3Rmse: rmsOf(this.yawSo3SumSq),
       convergedAt: t.convergedAt,
       gateRejects: this.gateRejects,
-      ...(this.neesThetaN
+      ...(e.id === "kalman"
         ? {
-            neesThetaMean: this.neesThetaSum / this.neesThetaN,
-            neesBiasMean: this.neesBiasSum / this.neesThetaN,
-            nisAccelMean: this.nisAccelN ? this.nisAccelSum / this.nisAccelN : NaN,
-            nisMagMean: this.nisMagN ? this.nisMagSum / this.nisMagN : NaN,
+            neesThetaMean: this.neesAtt.count ? this.neesAtt.sum / this.neesAtt.count : NaN,
+            neesBiasMean: this.neesBias.count ? this.neesBias.sum / this.neesBias.count : NaN,
+            neesAttCount: this.neesAtt.count,
+            neesBiasCount: this.neesBias.count,
+            nisAccelMean: this.nisAccel.count ? this.nisAccel.sum / this.nisAccel.count : NaN,
+            nisMagMean: this.nisMag.count ? this.nisMag.sum / this.nisMag.count : NaN,
+            nisAccelCount: this.nisAccel.count,
+            nisMagCount: this.nisMag.count,
+            steadyNeesAttMean: this.neesAtt.steadyCount ? this.neesAtt.steadySum / this.neesAtt.steadyCount : NaN,
+            steadyNeesAttCount: this.neesAtt.steadyCount,
+            steadyNeesBiasMean: this.neesBias.steadyCount ? this.neesBias.steadySum / this.neesBias.steadyCount : NaN,
+            steadyNeesBiasCount: this.neesBias.steadyCount,
+            steadyNisAccelMean: this.nisAccel.steadyCount ? this.nisAccel.steadySum / this.nisAccel.steadyCount : NaN,
+            steadyNisAccelCount: this.nisAccel.steadyCount,
+            steadyNisMagMean: this.nisMag.steadyCount ? this.nisMag.steadySum / this.nisMag.steadyCount : NaN,
+            steadyNisMagCount: this.nisMag.steadyCount,
+            nisAccelRejectedCount: this.nisAccelRejectedCount,
+            nisMagRejectedCount: this.nisMagRejectedCount,
+            numericalFaults: this.numericalFaults,
+            numericalHealthChecked: e instanceof KalmanEstimator && e.trackNumericalHealth && this.samples > 0,
+            covarianceResets: 0, // 没有异常恢复分支；正常误差注入 G·P·Gᵀ 与粗对准均不计。
             accelAcceptPct: this.samples ? (this.accelAccepted / this.samples) * 100 : NaN,
           }
         : {}),
@@ -693,15 +796,27 @@ function* runTask(
   keepSeries: boolean,
 ): RunTask<HeadlessRunResult & { series?: ErrorSeries[] }> {
   const { config, world, ests, options } = prepareRun(configIn);
+  for (const e of ests) {
+    if (e instanceof KalmanEstimator) e.trackNumericalHealth = hooks.trackNumericalHealth === true;
+  }
 
   // statsCapOverride 只给自检用：注入更小的上限即可验证「截断不改变均值/稳态口径」
-  const acc: MetricAccumulator[] = ests.map(() => {
+  const acc: MetricAccumulator[] = ests.map(e => {
     const a = new MetricAccumulator({
       capOverride: hooks.statsCapOverride,
       plannedEndSec: config.durationSec,
       steadyFromSec: config.steadyFromSec ?? null,
+      trackSteadySpread: e.id === "comp",
     });
     a.setReservoirSeed((config.seed ^ 0x9e3779b9) >>> 0);
+    if (e instanceof KalmanEstimator) {
+      const reset = e.reset.bind(e);
+      e.reset = initial => {
+        // 粗对准先清零当步诊断，再进入 onSolve；锁存故障避免漏报。
+        a.numericalFaults += e.numericalFaults;
+        reset(initial);
+      };
+    }
     return a;
   });
   const series: ErrorSeries[] | null = keepSeries
@@ -732,12 +847,7 @@ function* runTask(
         const rel = qMul(world.q, qConj(e.q));
         acc[i].add(err, rel, t);
         if (e.id === "kalman") {
-          const k = e as KalmanEstimator;
-          const ne = k.neesAgainst(world.q, trueGyroBiasRad(config.imu, world.gyroWalk));
-          acc[i].addNees(ne.theta, ne.bias);
-          const d = e.telemetry.detail;
-          acc[i].addNis(d.nisAccel, d.nisMag);
-          if (e.telemetry.accelAccepted) acc[i].accelAccepted++;
+          acc[i].addKalmanDiagnostics(e as KalmanEstimator, t, world.q, trueGyroBiasRad(config.imu, world.gyroWalk));
         }
         const gm = e.telemetry.detail.gateMode;
         if (gm === 1) {

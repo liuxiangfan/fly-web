@@ -92,6 +92,7 @@
         <button type="button" class="pt-btn" id="panel-expand-all">全部展开</button>
         <button type="button" class="pt-btn" id="panel-collapse-all">全部收起</button>
       </div>
+      <button type="button" class="btn" id="btn-tuning-open" aria-haspopup="dialog" aria-controls="tuning-workbench">调参工作台</button>
       <div class="task-strip hidden" id="task-strip" role="region" aria-label="当前学习任务"></div>
       <div class="param-feedback hidden" id="param-feedback" role="status" aria-live="polite"></div>
       <section class="panel-section section-tour collapsed" data-section="tour" id="sec-tour">
@@ -1080,6 +1081,88 @@
     <span class="mono dim" id="fps">-- fps</span>
   </footer>
 
+  <dialog id="tuning-workbench" class="tuning-dialog" aria-labelledby="tuning-workbench-title">
+    <div class="tuning-shell">
+      <header class="tuning-head">
+        <div>
+          <h2 id="tuning-workbench-title">Mahony 调参工作台</h2>
+          <p class="tuning-sub">隔离复算不改变左侧曲线；通过独立留出并核对读回后才能应用。</p>
+        </div>
+        <button type="button" class="btn" id="btn-tuning-close">关闭</button>
+      </header>
+      <div class="tuning-body">
+        <aside class="tuning-side">
+          <section class="tuning-section">
+            <div class="row">
+              <label for="tuning-estimator">调参算法</label>
+              <select id="tuning-estimator"><option value="mahony">Mahony Kp/Ki</option><option value="madg">Madgwick β</option><option value="comp">互补滤波 α</option><option value="kalman">ESKF Q/R</option></select>
+            </div>
+            <p class="hint" id="tuning-comp-note" hidden>α 是融合速率（s⁻¹），不是 0–1 权重。可用仿真或 IMU 日志；入带与稳态波动需姿态真值。AI 最多 2 轮、每轮 4 组，累计 8 个 / 总计 20 个候选，均须本地复算。</p>
+            <p class="hint" id="tuning-kalman-note" hidden>Q 调陀螺噪声 σ（°/s）；R 调归一化方向观测噪声 σ（无量纲），耦合加计与磁两路。仿真固定 20 s、3 个选参种子与 8 个留出种子；日志按实际时长与独立批次复算，无零偏真值不报告零偏 NEES。先跑最多 12 组网格；AI 最多 2 轮、每轮 4 组，累计 8 个 / 总计 20 个候选，均须本地复算。其他参数与开关冻结。</p>
+            <h3>数据</h3>
+            <div class="row">
+              <label for="tuning-source">来源</label>
+              <select id="tuning-source"><option value="simulation" selected>仿真</option><option value="recorded-imu">导入 IMU 日志</option></select>
+            </div>
+            <div class="row hidden" id="tuning-eval-row">
+              <label for="tuning-evaluation">评价</label>
+              <select id="tuning-evaluation"><option value="physical" selected>物理真值</option><option value="static">确认静止</option><option value="diagnostic">行为诊断</option></select>
+            </div>
+            <div class="row btn-row hidden" id="tuning-log-actions">
+              <button type="button" class="btn" id="btn-tuning-search-log">导入选参日志…</button>
+              <button type="button" class="btn" id="btn-tuning-holdout-log">导入留出日志…</button>
+              <input type="file" id="tuning-search-file" accept=".csv,.txt,text/csv,text/plain" hidden />
+              <input type="file" id="tuning-holdout-file" accept=".csv,.txt,text/csv,text/plain" hidden />
+            </div>
+            <div class="hint mono" id="tuning-log-status">未导入日志；留出日志可选，缺省时仅探索。</div>
+            <div class="row check-row hidden" id="tuning-truth-row"><label><input type="checkbox" id="tuning-truth-confirm" /> 选参参考来自独立外部测量，坐标系和时钟已对齐</label></div>
+            <div class="row check-row hidden" id="tuning-holdout-row"><label><input type="checkbox" id="tuning-holdout-independent" /> 验证日志来自独立采集，外部参考的坐标系和时钟已对齐</label></div>
+            <div class="row check-row hidden" id="tuning-static-row"><label><input type="checkbox" id="tuning-static-confirm" /> 确认所选日志整段设备姿态不变</label></div>
+          </section>
+          <section class="tuning-section">
+            <h3>本地对照</h3>
+            <p class="hint">先在同一批数据上比较参数。不联网，也不使用验证数据。</p>
+            <div class="row btn-row">
+              <button type="button" class="btn primary" id="btn-tuning-run">运行本地对照</button>
+              <button type="button" class="btn" id="btn-tuning-cancel" hidden>取消</button>
+            </div>
+          </section>
+        </aside>
+        <main class="tuning-main">
+          <div class="tuning-actionbar">
+            <div class="tuning-action-state">
+              <strong id="tuning-main-title">尚无结果</strong>
+              <span class="hint" id="tuning-status" role="status">使用当前仿真，或导入 IMU 日志。</span>
+            </div>
+            <div class="tuning-actions">
+              <button type="button" class="btn primary" id="btn-tuning-verify" hidden>验证当前候选</button>
+              <button type="button" class="btn primary" id="btn-tuning-apply" hidden>应用到当前解算</button>
+            </div>
+          </div>
+          <div class="tuning-scroll">
+            <div id="tuning-result" class="tuning-results">
+              <div class="tuning-empty">运行本地对照后，在这里比较基线与候选。</div>
+            </div>
+            <section id="tuning-ai" class="tuning-section" hidden aria-label="可选 AI 建议">
+              <button type="button" class="btn" id="btn-ai-request">让 AI 建议下一轮…</button>
+              <p class="hint" id="ai-status" role="status"></p>
+              <div class="tuning-ai-confirm hidden" id="ai-confirm">
+                <p class="hint" id="ai-confirm-text"></p>
+                <div class="row"><button type="button" class="btn primary" id="btn-ai-send">确认发送一次</button> <button type="button" class="btn" id="btn-ai-dismiss">不发送</button></div>
+              </div>
+              <div id="ai-result"></div>
+            </section>
+          </div>
+          <div class="tuning-footer">
+            <button type="button" class="btn" id="btn-tuning-export" disabled>导出报告</button>
+            <button type="button" class="btn" id="btn-tuning-import">导入报告…</button>
+            <input type="file" id="tuning-report-file" accept=".json,application/json" hidden />
+          </div>
+        </main>
+      </div>
+    </div>
+  </dialog>
+
   <!-- 使用说明文档页（应用内全屏覆盖层：左侧目录 + 右侧章节，右上角按钮 / Esc 关闭） -->
   <div id="docs-overlay" hidden role="dialog" aria-modal="true" aria-label="应用内文档">
     <div class="docs-shell">
@@ -1213,7 +1296,7 @@
           </div>
 
           <div class="ctl">
-            <div class="ctl-name">右侧控制台：手风琴式面板 <span class="ctl-range">13 个分区</span></div>
+            <div class="ctl-name">右侧控制台：手风琴式面板</div>
             <p><span class="k k1">是什么</span>右侧栏有十三个分区（引导课程、数据源、实验库、IMU、磁校准、解算算法、3D 显示、玻璃盒、评测、
               参数整定挑战、惯性导航、四元数、万向节锁）。
               每个分区标题就是开关：点一下收起，再点展开；顶部「全部展开 / 全部收起」一键切换。</p>
@@ -4994,7 +5077,7 @@ export function applyMagCalibration(m, cal) {
               <tr><td>切到别的标签页回来后，时间/曲线都冻住了</td><td>浏览器会冻结后台标签页的 rAF（这是规范行为，页面本身正常）。切回前台自动恢复。</td></tr>
               <tr><td>3D 区域黑屏或一片空白</td><td>WebGL 不可用（禁用硬件加速 / 远程桌面 / 显卡驱动被屏蔽）。此时装置会降级为「无 3D 模式」并给出说明条，曲线、面板、文档全部照常可用。</td></tr>
               <tr><td>改了源码但浏览器没变化</td><td><span class="mono">npm run preview</span> 服务的是 <span class="mono">dist/</span>：必须先 <span class="mono">npm run build</span> 再强刷。</td></tr>
-              <tr><td>预览端口不是 4173</td><td>端口被占用时 vite 会自动换端口（4174…），以终端输出为准。</td></tr>
+              <tr><td>预览提示 4173 已占用</td><td>默认预览不会自动换端口。确认已有的 4173 服务是不是当前构建；要使用 AI 调参，请打开本机代理提供的 8787 页面。</td></tr>
               <tr><td>文档里某张图没有动画</td><td>文档里的 Canvas 演示只在文档打开<b>且停留在对应页</b>时运行（省 CPU）。切到那一页即可。</td></tr>
               <tr><td>快捷键没反应</td><td>焦点在输入框/下拉框里时单键快捷键会让位（避免打字被劫持）；按钮/链接上只让位空格。点一下空白处再按。</td></tr>
             </tbody>

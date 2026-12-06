@@ -1200,6 +1200,10 @@ export class KalmanEstimator implements Estimator {
   private P: number[] = [];
   telemetry = emptyTelemetry();
   magEnabled = false;
+  /** runner 调参时按需启用，只读检查，不修复/改写滤波状态。 */
+  trackNumericalHealth = false;
+  /** 最近一次 update 中失败的状态检查点数；不含 NIS/NEES（由 runner 独立统计）。 */
+  numericalFaults = 0;
   /**
    * F-07 可选单步诊断回调：只有设置时才创建快照，未设置时更新路径不分配额外对象。
    * runner 不设置它；UI/教学层按需挂载并在回调里复制/打时间戳。
@@ -1239,7 +1243,34 @@ export class KalmanEstimator implements Estimator {
     }
   }
 
+  /** q 必须有限且近似单位范数；P 的正对角不足以证明正定，需完整 6×6 Cholesky。 */
+  private numericallyHealthy(): boolean {
+    const { w, x, y, z } = this.q;
+    if (![w, x, y, z].every(Number.isFinite) || Math.abs(Math.hypot(w, x, y, z) - 1) > 1e-6) return false;
+    if (!this.bias.every(Number.isFinite) || this.P.length !== 36 || !this.P.every(Number.isFinite)) return false;
+    const L = new Array<number>(36).fill(0);
+    for (let i = 0; i < 6; i++) {
+      for (let j = 0; j <= i; j++) {
+        const a = this.P[i * 6 + j], b = this.P[j * 6 + i];
+        const scale = Math.max(Math.abs(a), Math.abs(b), Math.sqrt(Math.abs(this.P[i * 6 + i])) * Math.sqrt(Math.abs(this.P[j * 6 + j])));
+        if (Math.abs(a - b) > 1e-10 * scale) return false;
+        let value = a;
+        for (let k = 0; k < j; k++) value -= L[i * 6 + k] * L[j * 6 + k];
+        if (!Number.isFinite(value) || (i === j && value <= 0)) return false;
+        L[i * 6 + j] = i === j ? Math.sqrt(value) : value / L[j * 6 + j];
+        if (!Number.isFinite(L[i * 6 + j])) return false;
+      }
+    }
+    return true;
+  }
+
+  private recordNumericalHealth(): void {
+    if (this.trackNumericalHealth && !this.numericallyHealthy()) this.numericalFaults++;
+  }
+
   update(gyro: V3, accel: V3, mag: V3, dt: number): void {
+    this.numericalFaults = 0;
+    this.recordNumericalHealth();
     const sig = this.gyroNoiseDps * (Math.PI / 180); // °/s → rad/s
     const w: V3 = [gyro[0] - this.bias[0], gyro[1] - this.bias[1], gyro[2] - this.bias[2]];
     // 诊断 sink 未设置时以下全部为 null/空分支：预测/观测/更新顺序与旧实现逐位一致。
@@ -1267,6 +1298,7 @@ export class KalmanEstimator implements Estimator {
       this.P[i * 6 + i] += sig * sig * dt;
       this.P[(i + 3) * 6 + i + 3] += this.biasWalk * this.biasWalk * dt;
     }
+    this.recordNumericalHealth();
     const qPredicted = diagSink ? { ...this.q } : null;
     const pDiagPredicted = diagSink ? this.pDiag() : null;
     const pFullPredicted = diagSink && this.diagFullP ? [...this.P] : null;
@@ -1338,6 +1370,7 @@ export class KalmanEstimator implements Estimator {
         state, state, false, null, null, null, false,
       ));
     }
+    this.recordNumericalHealth();
     const magOk = this.magEnabled && magIsPlausible(mag);
     let innoMagDeg = NaN;
     let nisMag = NaN;
@@ -1412,6 +1445,7 @@ export class KalmanEstimator implements Estimator {
       ));
     }
 
+    this.recordNumericalHealth();
     const predicted: V3 = qRotInv(this.q, [0, 0, 1]);
     const measured: V3 = accelValid ? [accel[0] / norm, accel[1] / norm, accel[2] / norm] : [0, 0, 0];
     let accelState: ObservationState;
@@ -1629,7 +1663,7 @@ export class KalmanEstimator implements Estimator {
 
   /**
    * NEES（归一化估计误差平方）：需要仿真真值。
-   *  - δθ = 2·vec(q ⊗ q_true⁻¹) 的机体系小角误差（与滤波器误差定义一致）
+   *  - δθ = 2·vec(q_est⁻¹ ⊗ q_true) 的机体系小角误差（与滤波器右乘误差定义一致）
    *  - 姿态 NEES = δθᵀ·Pθθ⁻¹·δθ（3 维，卡方自由度为 3）
    *  - 零偏 NEES = δbᵀ·Pbb⁻¹·δb，δb = trueBias − bias
    * 返回 NaN 表示协方差块奇异或输入非法。
@@ -1659,6 +1693,7 @@ export class KalmanEstimator implements Estimator {
     this.q = initial ? { ...initial } : qId();
     this.bias = [0, 0, 0];
     this.initCovariance();
+    this.numericalFaults = 0;
     this.telemetry = emptyTelemetry();
   }
   copyRuntimeFrom(other: Estimator): void {
@@ -1666,6 +1701,7 @@ export class KalmanEstimator implements Estimator {
     this.q = { ...s.q };
     this.bias = [...s.bias];
     this.P = [...s.P];
+    this.numericalFaults = 0;
     this.telemetry = emptyTelemetry();
   }
   getParams(): Record<string, number> {

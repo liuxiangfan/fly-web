@@ -6803,6 +6803,11 @@ try {
 
   // ---------- SW-13：真实更新协议与构建身份（不伪造导航或 controller） ----------
   const { createServer } = await import("node:http");
+  const swSource = readFileSync(join(root, "public/sw.js"), "utf8");
+  const currentCache = swSource.match(/const CACHE = "(quat-demo-[^"]+)";/)?.[1];
+  if (!currentCache) throw new Error("找不到当前 SW 缓存名");
+  const nextCache = `${currentCache}-next`;
+  const nextSw = swSource.replace(JSON.stringify(currentCache), JSON.stringify(nextCache));
   let serveNextSw = false;
   const updateServer = createServer((req, res) => {
     try {
@@ -6810,7 +6815,7 @@ try {
       const relative = pathname === "/" ? "index.html" : pathname.slice(1);
       if (!relative || relative.includes("..")) { res.writeHead(400).end(); return; }
       const body = pathname === "/sw.js" && serveNextSw
-        ? readFileSync(join(root, "public/sw.js"), "utf8").replace("quat-demo-v5", "quat-demo-v5-next")
+        ? nextSw
         : readFileSync(join(root, "dist", relative));
       const type = relative.endsWith(".js") ? "application/javascript"
         : relative.endsWith(".html") ? "text/html"
@@ -6844,11 +6849,11 @@ try {
       await updatePage.click("#sw-update");
       await reload;
       await updatePage.waitForFunction(() => Boolean(navigator.serviceWorker.controller), { timeout: STATE_MS });
-      const updated = await updatePage.evaluate(async () => ({
-        cache: (await caches.keys()).some((name) => name === "quat-demo-v5-next"),
+      const updated = await updatePage.evaluate(async (cache) => ({
+        cache: (await caches.keys()).includes(cache),
         buildId: window.attitudeDemo?.build?.()?.buildId ?? null,
         servedBuildId: await fetch("build-provenance.json", { cache: "no-store" }).then((r) => r.json()).then((p) => p.buildId),
-      }));
+      }), nextCache);
       check("SW 更新横幅：用户确认后仅刷新一次且新 worker 接管", documentResponses === beforeClickDocuments + 1 && updated.cache && errors.length === swConsoleBaseline, `文档请求 ${beforeClickDocuments}→${documentResponses}；next cache=${updated.cache}；新增控制台错误 ${errors.length - swConsoleBaseline}`);
       check("SW 更新后 HTTP 溯源与页面自报 buildId 等于本地 dist", updated.buildId === identity.localBuildId && updated.servedBuildId === identity.localBuildId, `HTTP ${updated.servedBuildId} / 页面 ${updated.buildId} / 本地 ${identity.localBuildId}`);
     });

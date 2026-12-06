@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-20T10:07:34.477Z",
+  "generatedAt": "2026-12-06T09:24:24.061Z",
   "reviewCommit": "830e4e3786bcf4dddbada7514fed05a8fd3a83ad",
   "entries": [
     {
@@ -283,20 +283,20 @@
       "result": "PASS",
       "provenanceComplete": true,
       "localOnly": false,
-      "current": true,
+      "current": false,
       "supersedes": [],
       "runs": null,
-      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 performance-report 的解析器复核。"
+      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 performance-report 的解析器复核。2026-12-05：源码与产物已变，本报告仅保留为历史性能观测，本轮未重测性能。"
     },
     {
       "id": "size-current",
       "kind": "size-report",
       "path": "docs/generated/size-report.json",
-      "sha256": "f04ea31276d93466a77680f3804cb2b493a7574ca057eee5aacc84bd138a1ef5",
-      "sourceCommit": "7d5cf97fdddfb9f25d660d199075a3ec84006d30",
-      "sourceDigest": "ed0f78fb0e2f756be234f370b1954f11",
-      "distHash": "fd379a47f3f6d9f4",
-      "buildId": "ed0f78fb0e2f-fd379a47f3f6d9f4",
+      "sha256": "3b0a7be15788a0a3bd5b051a9a145ded713e8cad919d359d906fdb30d0d1c35d",
+      "sourceCommit": "bf25f35b6a5d4fb68b1dcb9463773ab4ac6e67c6",
+      "sourceDigest": "a1eb5dddff996e3e362d98c86f670a16",
+      "distHash": "ea916116651d8586",
+      "buildId": "a1eb5dddff99-ea916116651d8586",
       "browserVersion": null,
       "runnerOs": "win32 x64",
       "result": "PASS",
@@ -305,7 +305,7 @@
       "current": true,
       "supersedes": [],
       "runs": null,
-      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 size-report 的解析器复核。"
+      "notes": "本机采集（2026-12-06）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 size-report 的解析器复核。"
     },
     {
       "id": "stability-local-windows-a958b348",
@@ -1854,10 +1854,10 @@
       "result": "PASS",
       "provenanceComplete": true,
       "localOnly": false,
-      "current": true,
+      "current": false,
       "supersedes": [],
       "runs": null,
-      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 software-soak-batch 的解析器复核。"
+      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 software-soak-batch 的解析器复核。2026-12-05：源码与产物已变，本报告仅保留为历史长稳观测，本轮未重跑。"
     },
     {
       "id": "soak-reconnect-600-ed0f78fb",
@@ -1873,10 +1873,10 @@
       "result": "PASS",
       "provenanceComplete": true,
       "localOnly": false,
-      "current": true,
+      "current": false,
       "supersedes": [],
       "runs": null,
-      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 software-soak-reconnect 的解析器复核。"
+      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 software-soak-reconnect 的解析器复核。2026-12-05：源码与产物已变，本报告仅保留为历史长稳观测，本轮未重跑。"
     },
     {
       "id": "soak-teaching-600-ed0f78fb",
@@ -1892,10 +1892,10 @@
       "result": "PASS",
       "provenanceComplete": true,
       "localOnly": false,
-      "current": true,
+      "current": false,
       "supersedes": [],
       "runs": null,
-      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 software-soak-teaching 的解析器复核。"
+      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 software-soak-teaching 的解析器复核。2026-12-05：源码与产物已变，本报告仅保留为历史长稳观测，本轮未重跑。"
     },
     {
       "id": "visual-current-ed0f78fb-1cf5519b-86b8-4802-8212-e4db0f795fa5",
@@ -1914,10 +1914,10 @@
       "captureId": "1cf5519b-86b8-4802-8212-e4db0f795fa5",
       "startedAt": "2026-11-20T07:46:50.104Z",
       "finishedAt": "2026-11-20T07:47:30.596Z",
-      "current": true,
+      "current": false,
       "supersedes": [],
       "runs": null,
-      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 visual-screenshot 的解析器复核。"
+      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 visual-screenshot 的解析器复核。2026-12-05：源码与产物已变，本报告仅保留为历史视觉观测；本轮调参截图另按实际构建记录。"
     },
     {
       "id": "stability-local-windows-ed0f78fb",
@@ -1933,10 +1933,10 @@
       "result": "PASS",
       "provenanceComplete": true,
       "localOnly": false,
-      "current": true,
+      "current": false,
       "supersedes": [],
       "runs": 5,
-      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 software-smoke-stability 的解析器复核。"
+      "notes": "本机采集（2026-11-20）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 software-smoke-stability 的解析器复核。2026-12-05：源码与产物已变，本报告仅保留为历史五轮冒烟观测，本轮未重跑全量冒烟。"
     }
   ]
 }

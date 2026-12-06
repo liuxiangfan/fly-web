@@ -1,115 +1,123 @@
 # Quaternion Attitude Estimation · A Learning Demo
 
-**[Live demo](https://fly_web.070616.xyz)** · **[Source](https://github.com/liuxiangfan/fly-web)** · [简体中文](README.md)
+Compare five attitude estimators, study quaternion derivations, and reproduce or tune results with simulations and IMU logs in a desktop browser.
 
-Turns "quaternions, attitude estimation, Kalman filtering" from formulas on paper into a device you can drag sliders on:
-five estimators run on the same IMU stream, three views show the same attitude three ways, and the curves plus the
-evaluation table turn "who drifts, and by how much" into reproducible numbers.
+**[Live demo](https://fly_web.070616.xyz)** · [Documentation](#documentation) · [Source](https://github.com/liuxiangfan/fly-web) · [简体中文](README.md)
 
-Pure front end, no backend, no keys — every computation happens in the browser.
-
-![Attitude view](docs/images/overview.png)
+![Quad attitude view](docs/images/overview.png)
 
 ## What it is
 
-A virtual quadcopter, a tunable IMU model, five attitude estimators, and a ground truth you can check frame by frame.
-Change any IMU parameter (bias, noise, cross-axis, latency, sample rate, magnetic disturbance…) and the difference
-between the five curves changes immediately — "why does this one diverge while that one converges" needs no guessing,
-because the device ships with reproducible scenarios, exportable data, and frame-level comparison tools.
+A virtual quadcopter, a tunable sensor model, five attitude estimators, and ground truth you can check frame by frame. Change bias, noise, latency or magnetic disturbance and compare attitudes, error curves and numerical metrics on the same time base. Reproduce the results with fixed seeds, configuration archives and exported reports.
 
-The in-app manual is designed for self-study on a desktop. Follow the attitude readout to the quaternion matrix derivation, look up a term and return to the same passage, or use a single roll observation to compare the Kalman gain with the resulting attitude correction.
+This tool is designed for individual study on a desktop. The in-app textbook connects quaternion matrices, rotation conventions and ESKF update calculations to actual readouts; a separate tuning workbench lets you compare parameters, inspect regressions and validate against data excluded from the search. Core simulation, estimation and tuning run in the browser without a backend or keys. An AI adviser is an optional step enabled through a local Node proxy.
 
 ## Features
 
-- **Five estimators side by side** — pure gyro integration (the drift reference) · complementary filter · Mahony · Madgwick · ESKF, same data, same time base.
-- **Three views** — quad attitude (with truth ghost and uncertainty ellipsoid) · gimbal lock (nested rings, lock visible) · quaternion (stereographic projection + Slerp comparison).
-- **Three data sources** — a simulator with a tunable sensor model (ten manoeuvre scenarios) · raw IMU CSV replay · real hardware over Web Serial / Web Bluetooth, including MAVLink v2 RAW_IMU.
-- **Calibration loop** — magnetometer sphere fit and full ellipsoid, accelerometer six-face calibration, held-out validation sets, device fingerprints and staleness warnings.
-- **From attitude to position** — strapdown mechanisation draws the north-east drift, making the causal link between attitude error and position error visible.
-- **Reproducible evaluation** — a seed drives noise and initial conditions; experiment archives export and import; multi-seed batch evaluation reports P50/P95 and non-convergence, runs in a Web Worker, and can be cancelled at any time.
-- **Single-variable comparison** — freeze one configuration and seed, run A/B as two independent complete runs while changing only one declared variable; show the full config diff, B−A metrics and an exportable read-only report; a textbook claim button opens it directly.
-- **Prediction exercises** — five "predict, run, compare" activities whose evidence comes from a fixed 5-second offline re-run, so a wrong intuition is directly contradicted by the measurements; the result panel exports a JSON record with prediction, evidence, verdict and reflection.
-- **Task context and parameter feedback** — after loading an experiment or challenge, show the fixed conditions, the single variable, what to observe and the next step; parameter changes state their real effect layer and whether the run resets.
-- **Observability and event timeline** — per-axis error, observation valid/rejected/applied states and conservative explanations; coarse alignment, gate rejection and recovery recorded as edges and clickable back to the curve time.
-- **Historical review and ESKF step inspection** — bounded review frames recorded on demand, read-only override of the 3D display; ESKF can explicitly capture one update's prediction, observation, gating, gain and covariance changes (with an opt-in full 6×6 P matrix).
-- **Evidence-first review navigation** — jump to the worst error frame and the neighbouring local peaks; the same frame shows real events within ±0.25 s, raw/consumed IMU and observation state; conservative explanations only, no root-cause guesses.
-- **Read-only experiment reports** — one click in the diagnostics section builds a report with the config snapshot, all five estimators' metrics, events and comparison results; export as JSON or print it; a report JSON can be re-imported read-only, never applying config or touching the current run.
-- **Three text sizes and offline resilience** — standard/large/x-large UI text (persisted locally, invalid values fall back); after the first online visit every lazily loaded feature works offline, and new versions appear as a confirmation banner instead of taking over silently.
-- **Built-in textbook** — 15 pages, 19 chapters of mathematical derivation, a control manual, experiments and exercises, troubleshooting, terminology, and citations.
-- **Accessibility** — full keyboard operation with focus restoration, text-table equivalents for the charts, colour-vision-friendly palette, collapsible navigation on narrow screens, and three UI text sizes.
+- **Five estimators, three views**: compare pure gyro integration, complementary filtering, Mahony, Madgwick and ESKF in the quad-attitude, gimbal-lock and quaternion views.
+- **Simulations and log replay**: a tunable IMU model, ten manoeuvre scenarios, raw IMU CSV replay, and Web Serial / Web Bluetooth interfaces.
+- **Four-estimator tuning**: search Mahony `Kp/Ki`, Madgwick `β`, complementary-filter `α` or two ESKF noise σ values in an isolated workbench; explicitly apply only after an independent holdout passes and the live setup remains unchanged.
+- **Optional AI adviser**: connect your own OpenAI-compatible endpoint and send only a previewed, confirmed search summary; up to 2 rounds with 4 new candidates per round, all re-run locally.
+- **Reproducible comparisons**: seeded batch evaluation, single-variable A/B comparisons, importable configuration archives and read-only reports; Worker jobs can be cancelled.
+- **Inspect the estimator**: per-axis errors, observation gating, an event timeline, historical review, and single-step ESKF prediction, gain and full 6×6 covariance inspection.
+- **Calibration and position drift**: magnetometer sphere/ellipsoid fitting, accelerometer six-face calibration, independent calibration validation, and north–east position drift.
+- **Read and calculate**: an in-app textbook, frame-level worked examples and 5 prediction exercises; run a textbook claim and return to the same passage.
+- **Local use and review**: JSON export/read-only import, printing, three text sizes, keyboard operation and offline caching; updates require confirmation.
 
 ## Quick start
 
-**Requires Windows 10/11, Node.js 22, and Chrome or Edge.** (Web Serial / Web Bluetooth only exist in those two browsers.)
+**Requires Windows 10/11, Node.js 22 or later, and Chrome or Edge.** Serial/Bluetooth interfaces require browser support and device permission.
 
 ```bash
 git clone https://github.com/liuxiangfan/fly-web.git
 cd fly-web
 npm ci
 
-npm run dev      # dev server
+npm run dev      # development server
 npm run build    # type check + build to dist/
-npm run preview  # preview the built output (port 4173 by default)
+npm run preview  # preview the build (port 4173 by default; fails if occupied)
 ```
 
 ### Verification
 
+Check types and contracts first, then build and check artifact budgets:
+
 ```bash
-npx tsc --noEmit   # types
-npm run check      # numeric self-checks + scene geometry + HTML contracts + doc benchmarks (must be 0 FAIL)
-npm run budget     # bundle size budgets
-npm run smoke      # 129 browser end-to-end checks (build first; the driver starts and stops its own preview)
+npx tsc --noEmit
+npm run check
+npm run build
+npm run budget
 ```
 
-`npm run check` also runs the independent contract chain, status consistency, and the evidence index. `npm run smoke`
-drives a real browser with real mouse and keyboard, covering fake serial/BLE devices, the export→import round trip,
-print media, deep-link round trips for every control, long-run container caps, and WCAG AA contrast.
+For browser regression, build first and run `npm run smoke`; the driver starts and stops its own preview. It uses real mouse and keyboard input to cover software serial/BLE stand-ins, export/import, printing, deep-link control round trips and contrast. During development, choose targeted browser checks for the changes made; release acceptance uses CI results for the corresponding commit.
 
-## Views
+### Optional: enable the AI adviser
+
+After building, configure your endpoint in PowerShell and start the local proxy:
+
+```powershell
+$env:TUNING_AI_BASE_URL = "https://your-provider.example/v1"
+$env:TUNING_AI_MODEL = "your-model"
+$env:TUNING_AI_KEY = "your-api-key"
+npm run tuning:serve
+```
+
+Open [http://127.0.0.1:8787/](http://127.0.0.1:8787/) and connect to the local AI service from the workbench. A local model may use a loopback HTTP endpoint and omit the key if its service permits; public upstreams require HTTPS. The key stays in the proxy process and is never included in the browser or reports. The online demo and ordinary preview on port 4173 provide local computation; use the local entry above for AI features. See the [AI tuning plan](docs/AI-TUNING-PLAN.md) for configuration details.
+
+## Views and usage
 
 | View | What you see |
 |---|---|
-| **Quad attitude** | Live difference between the estimate and the truth ghost; magnetic heading, rotation axis, uncertainty ellipsoid; raw IMU waveforms and error curves |
-| **Gimbal lock** | How the three rings nest; at ±90° pitch the inner and outer rings coincide — "one degree of freedom less" becomes visible |
-| **Quaternion** | Attitude points on the unit sphere and the Slerp path; how Euler interpolation differs from quaternion interpolation |
+| **Quad attitude** | Estimated attitude and truth ghost, magnetic heading, uncertainty ellipsoid, IMU waveforms and error curves |
+| **Gimbal lock** | Nested rings; near ±90° pitch the inner and outer rings coincide, making the loss of a degree of freedom visible |
+| **Quaternion** | Stereographic projection of unit quaternions and the Slerp path, compared with Euler interpolation |
 
 ![Quaternion view](docs/images/quat-view.png)
 
-The right-hand console is a collapsible accordion: data source and manoeuvre, experiment library, single-variable
-comparison, IMU, magnetometer calibration, algorithm parameters, evaluation, inertial navigation, challenges, guided
-tour… Every slider has a numeric input, and every control can be carried by a share link.
-After loading an experiment or challenge, the task strip shows the fixed conditions, the single variable, what to
-observe and the next step; parameter changes explain their real effect layer and whether the run resets.
-The textbook's "Experiments & exercises" page embeds five prediction exercises: lock a prediction, run the fixed
-5-second re-computation, then compare with the explanation.
-Opening the "glass box" section loads the observability, event-timeline, historical-review and ESKF-step panels on
-demand; review capture and ESKF capture each have their own switch and are off by default. The review panel's "max error / previous / next evidence" buttons support spike forensics. The diagnostics section also generates read-only experiment reports (JSON export / print) and re-imports report JSON read-only; the display section offers three text sizes (chart text drawn in Canvas does not scale).
+The right-hand console groups controls into collapsible sections. Each slider has a numeric input, and configurations can be shared by link. Loading an experiment or challenge shows fixed conditions, the single variable and the observation goal in the task strip. The “glass box” section loads observability, events, historical review and ESKF-step panels on demand; review and step capture are off by default.
+
+### Tuning workbench
+
+In the quad-attitude view, open the tuning workbench below the right-hand console toolbar:
+
+1. Choose an estimator and simulation/log source, freeze the current configuration, and run the local search comparison.
+2. Optionally preview and confirm an AI summary, then re-run suggestions as search candidates. AI receives neither final holdout data nor raw IMU samples.
+3. Lock one candidate and compare it with the baseline on independent data excluded from the search. Inspect improvement, regressions and acceptance/rejection reasons; retain the baseline if validation fails.
+4. When validation passes and the live setup remains unchanged, explicitly apply and read back that estimator’s tuning values. Download or import a read-only report; importing never changes the live setup or unlocks application.
+
+![ESKF tuning workbench and independent holdout validation](docs/images/tuning-workbench.png)
+
+The screenshot uses data generated by the production simulation model to demonstrate the log workflow; it is not a hardware recording. Physical log evaluation requires confirmation of an independent external reference, coordinate conventions and clock alignment; final validation also requires an independent acquisition batch. Static mode requires confirmation that attitude stays unchanged throughout the segment. Without truth, the workbench provides behavioural diagnosis without an accuracy winner.
+
+The two ESKF σ values are not direct Q/R matrix entries, and observation σ is dimensionless. The workbench reports NIS/NEES, valid sample counts and numerical health of the full covariance matrix. The complementary filter also shows settling time and steady-error variation. Candidate details and long tables scroll within their content areas.
 
 ## Tech stack
 
 | Layer | Choice |
 |---|---|
-| Build | TypeScript + Vite (three.js split into its own vendor chunk) |
-| 3D | Three.js (the only runtime dependency; procedural models, no external assets) |
+| Build | TypeScript + Vite, with Three.js in a separate vendor chunk |
+| 3D | Three.js, procedural models, no external model files |
 | Charts | Hand-written Canvas 2D, no chart library |
-| Math typesetting | KaTeX font subsets (no KaTeX runtime) |
+| Math typesetting | KaTeX font subsets, no KaTeX runtime |
 | Fonts | Self-hosted Fira Sans / Fira Code subsets, no external CDN |
-| Framework | None (native DOM + event delegation) |
-| Backend | None (fully static, all computation local) |
+| Framework | Native DOM + event delegation |
+| Parallel computation | Separate batch-evaluation and tuning Web Workers |
+| Backend | None for local features; optional AI uses a local Node proxy |
 
 ## Project layout
 
-```
-├── index.html          # page skeleton, panel UI, and the entire inlined documentation
+```text
+├── index.html          # page skeleton, panels and in-app documentation
 ├── src/
-│   ├── main.ts         # assembly layer: simulation / estimation / scene / UI / docs / main loop
-│   ├── core/           # numeric kernel: quaternions, estimators, runner, calibration, replay, protocols
-│   ├── scene/          # 3D: quad, gimbal rings, quaternion view, labels
-│   ├── ui/             # panels, charts, guided tour, doc search
-│   └── workers/        # batch evaluation worker
-├── scripts/            # self-checks, contracts, smoke, soak, budgets, evidence validation
-├── docs/               # project state, verification evidence, plans, generated reports
-└── firmware/           # reference firmware frame protocol and wiring (hardware is out of scope here)
+│   ├── main.ts         # simulation, scene, UI and main-loop assembly
+│   ├── core/           # numeric kernel, log re-runs, tuning, reports and AI summaries
+│   ├── estimators/     # five attitude estimators
+│   ├── scene/          # quad, gimbal rings, quaternion view and labels
+│   ├── ui/             # panels, tuning workbench, charts and textbook interactions
+│   └── workers/        # batch-evaluation and tuning Worker entry points
+├── scripts/            # self-checks, contracts, browser checks, AI proxy, budgets and evidence validation
+├── docs/               # project state, plans, evidence and repository screenshots
+└── firmware/           # reference frame protocol and wiring, without hardware acceptance for this phase
 ```
 
 ## Quality and verification
@@ -119,36 +127,34 @@ demand; review capture and ESKF capture each have their own switch and are off b
 |---|---|
 | `npm run check` | 155 items: 126 numeric self-checks + 10 scene-geometry checks + 15 HTML-contract checks + 4 doc-benchmark checks, plus the contract chain and evidence index |
 | Browser end to end | 129 browser end-to-end checks (app 108 + devices 21), real browser, real input |
-| Size budgets | 19 bundle budgets; the effective threshold is 90% of the nominal ceiling and is never relaxed |
+| Size budgets | 19 bundle budgets; the effective threshold is 90% of the nominal ceiling; changes require the owner's approval and a recorded rationale |
 
 <!-- verify: check=155 contracts=yes status=yes smoke=129 budget=19 evidence=yes -->
 <!-- facts:end -->
 
-Evidence is bound at three levels — source digest, artifact digest, buildId — and reports are cross-checked against
-the index. Details: [docs/VERIFICATION-EVIDENCE.md](docs/VERIFICATION-EVIDENCE.md) and
-[docs/PROJECT-STATE.md](docs/PROJECT-STATE.md).
+Evidence is bound to a source digest, artifact digest and buildId, with reports cross-checked against the index. Tuning has additional contracts for candidate quantisation, independent data, Worker isolation, report consistency, proxy boundaries and shader compaction. See [project state](docs/PROJECT-STATE.md) and [verification evidence](docs/VERIFICATION-EVIDENCE.md) for build identities, browser coverage and unverified areas; reports for an older version are not acceptance evidence for a new commit.
 
 ## Compatibility and known limits
 
-- **Windows only** (Chrome / Edge), matching the current scope. Firefox and Safari lack Web Serial / Web Bluetooth; the page says so explicitly.
-- **Hardware is out of scope**: the serial and BLE paths are verified end to end against software stand-ins that follow the real frame protocol and GATT notification chunking — not against physical devices.
-- **Automatic quality fallback without a GPU**: when software rasterisation is detected (SwiftShader / llvmpipe / basic display driver), MSAA, shadows, and the environment map are turned off to keep the app interactive; GPU machines keep the full quality. The console explains why, and `attitudeDemo.renderQuality()` reports the active tier.
-- **Offline and updates**: the Service Worker pre-caches the app shell, and after the first online visit all lazily loaded features work offline (a first visit while already offline is not promised); new versions never take over silently — a banner asks for confirmation before reloading. Chart text drawn in Canvas does not scale with the text-size setting.
-- **Screen-reader acceptance is out of scope**: the project owner explicitly does not need this feature. Automated checks still cover accessible names, focus order, contrast, and text equivalents, but this is not a claim that a real screen-reader walkthrough was done.
+- **Validated for Windows desktop Chrome / Edge.** Firefox and Safari lack some device interfaces used here; serial/Bluetooth support depends on the browser, device and permission.
+- **Hardware is not yet validated**: serial/BLE end-to-end checks use software stand-ins following the frame protocol and GATT chunking. Physical acquisition, device-optimal parameter certification and firmware parameter writes are not covered.
+- **Tuning evidence has a defined scope**: logs run for their actual duration, and the zero-dt first frame is not a solve point. Without bias truth, logs do not report bias NEES. NIS/NEES are diagnostic only, not proof of strict chi-square consistency. ESKF simulation uses 20 s, 3 search seeds and 8 holdout seeds.
+- **Data independence requires user confirmation**: usage history is limited to the same browser profile and origin. It cannot prove acquisition completeness or detect every derivative from the same batch; clearing site data removes the history.
+- **Automatic quality fallback without a GPU**: software rasterisation disables MSAA, shadows and environment maps to preserve interaction. Query the active tier with `attitudeDemo.renderQuality()`.
+- **Window and text limits**: the workbench scrolls in narrow desktop windows and tables may require horizontal scrolling; at some viewport sizes numerical cards can still partly overlap the 3D body. Canvas chart text does not follow the three UI text sizes.
+- **Offline and AI**: local features work offline after an initial online visit; a first offline visit is not promised. AI needs an available local proxy and upstream service. Testing one model does not establish compatibility with every OpenAI-compatible service. An update banner asks for confirmation before reloading.
+- **Real screen-reader use is unverified**: automated checks cover accessible names, focus, contrast and text equivalents, without claiming a screen-reader walkthrough.
 
 ## Documentation
 
-- In-app: 15 pages of textbook, control manual, and troubleshooting (top-right "文档", or <kbd>Ctrl</kbd>+<kbd>K</kbd> to search)
-- In the repo: [project state](docs/PROJECT-STATE.md) · [verification evidence](docs/VERIFICATION-EVIDENCE.md) · [quality review history](docs/QUALITY-AUDIT-HISTORY.md) ·
-  [improvement plan](docs/SOFTWARE-IMPROVEMENT-PLAN.md) · [performance plan](docs/WINDOWS-PERFORMANCE-OPTIMIZATION-PLAN.md) ·
-  [accessibility acceptance](docs/ACCESSIBILITY-ACCEPTANCE.md) · [changelog](docs/CHANGELOG.md) · [teaching & interaction expansion plan](docs/TEACHING-INTERACTION-EXPANSION-PLAN.md)
+- In-app: 15 pages of textbook, controls and troubleshooting; use the top-right “文档” button or <kbd>Ctrl</kbd>+<kbd>K</kbd> to search.
+- In the repo: [project state](docs/PROJECT-STATE.md) · [AI tuning plan](docs/AI-TUNING-PLAN.md) · [verification evidence](docs/VERIFICATION-EVIDENCE.md) · [changelog](docs/CHANGELOG.md).
+- Topics: [quality review history](docs/QUALITY-AUDIT-HISTORY.md) · [software improvement plan](docs/SOFTWARE-IMPROVEMENT-PLAN.md) · [performance plan](docs/WINDOWS-PERFORMANCE-OPTIMIZATION-PLAN.md) · [accessibility acceptance](docs/ACCESSIBILITY-ACCEPTANCE.md) · [teaching interaction plan](docs/TEACHING-INTERACTION-EXPANSION-PLAN.md).
 
 ## Contributing
 
-Run the four verification commands above before submitting. Changes to a criterion or threshold must explain what the
-old one missed and add both positive and negative cases — turning a gate green by relaxing it is not accepted.
+Run the four verification commands above before submitting; add screenshots and console checks for UI changes. Changes to a criterion or threshold must explain what the old criterion missed and include positive and negative cases. Do not obtain a pass by relaxing the threshold.
 
 ## License
 
-This repository ships without an open-source licence file. If you want to reuse it in a course or project, please open
-an issue describing the intended use first.
+This repository ships without an open-source licence file. To reuse it in a course or project, please open an issue describing the intended use first.

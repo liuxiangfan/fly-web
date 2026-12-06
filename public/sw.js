@@ -1,6 +1,6 @@
 // SW：导航/provenance network-first；assets/fonts cache-first；其余 SWR。
 // CORE 缺项即安装失败；不自动 skipWaiting，activate 只清 quat-demo- 旧缓存。
-const CACHE = "quat-demo-v5";
+const CACHE = "quat-demo-v6";
 const CORE = [
   "/",
   "/index.html",
@@ -73,6 +73,8 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // 会话随代理进程更换，不能用旧令牌或离线响应冒充在线连接。
+  if (url.pathname.startsWith("/api/")) return;
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE);

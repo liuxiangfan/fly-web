@@ -105,8 +105,18 @@ const METRIC_REQUIRED_NUMBERS: ReadonlyArray<keyof ComparisonReportMetrics> = [
 ];
 
 const METRIC_OPTIONAL_NUMBERS: ReadonlyArray<keyof ComparisonReportMetrics> = [
-  "steadyFromSec", "tiltSo3Rmse", "yawSo3Rmse",
-  "neesThetaMean", "neesBiasMean", "nisAccelMean", "nisMagMean", "accelAcceptPct",
+  "steadyFromSec", "tiltSo3Rmse", "yawSo3Rmse", "accelAcceptPct",
+];
+
+const METRIC_CONSISTENCY_MEANS: ReadonlyArray<keyof ComparisonReportMetrics> = [
+  "neesThetaMean", "neesBiasMean", "nisAccelMean", "nisMagMean",
+  "steadyNeesAttMean", "steadyNeesBiasMean", "steadyNisAccelMean", "steadyNisMagMean",
+];
+
+const METRIC_OPTIONAL_COUNTS: ReadonlyArray<keyof ComparisonReportMetrics> = [
+  "neesAttCount", "neesBiasCount", "nisAccelCount", "nisMagCount",
+  "steadyNeesAttCount", "steadyNeesBiasCount", "steadyNisAccelCount", "steadyNisMagCount",
+  "nisAccelRejectedCount", "nisMagRejectedCount", "numericalFaults", "covarianceResets",
 ];
 
 function metricProblem(value: unknown, path: string): Problem | null {
@@ -127,8 +137,21 @@ function metricProblem(value: unknown, path: string): Problem | null {
       return problem(`${path}.${String(key)}`, "须为有限数、null 或缺省");
     }
   }
-  if (value.percentileApprox !== undefined && typeof value.percentileApprox !== "boolean") {
-    return problem(`${path}.percentileApprox`, "须为布尔值");
+  for (const key of METRIC_CONSISTENCY_MEANS) {
+    if (value[key] !== undefined && !isNonNegativeReportNumber(value[key])) {
+      return problem(`${path}.${String(key)}`, "须为非负有限数、null 或缺省");
+    }
+  }
+  for (const key of METRIC_OPTIONAL_COUNTS) {
+    const count = value[key];
+    if (count !== undefined && (!isFiniteNumber(count) || !Number.isSafeInteger(count) || count < 0)) {
+      return problem(`${path}.${String(key)}`, "须为非负安全整数或缺省");
+    }
+  }
+  for (const key of ["percentileApprox", "numericalHealthChecked"] as const) {
+    if (value[key] !== undefined && typeof value[key] !== "boolean") {
+      return problem(`${path}.${key}`, "须为布尔值");
+    }
   }
   if (value.steadyMode !== undefined && value.steadyMode !== "exact" && value.steadyMode !== "early-stop") {
     return problem(`${path}.steadyMode`, '须为 "exact" 或 "early-stop"');
