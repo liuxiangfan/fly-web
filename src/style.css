@@ -1758,9 +1758,12 @@ body[data-imu-mode="real"] .section-experiments .hint::before {
 #ai-result:empty { display: none; }
 @media (max-width: 900px) {
   .tuning-dialog { width: calc(100vw - 12px); height: calc(100vh - 12px); }
-  .tuning-body { display: flex; flex-direction: column; overflow-y: auto; }
+  .tuning-body { display: flex; flex-direction: column; overflow-y: auto; scroll-padding-block: 80px 64px; }
   .tuning-side { flex: 0 0 auto; overflow: visible; border-right: none; border-bottom: 1px solid var(--border); }
-  .tuning-main { flex: 0 0 auto; min-height: 420px; }
+  .tuning-main { display: flex; flex-direction: column; flex: 0 0 auto; min-height: 420px; }
+  .tuning-scroll { overflow: visible; }
+  .tuning-actionbar { position: sticky; top: 0; z-index: 1; flex-wrap: wrap; background: var(--bg-card); }
+  .tuning-footer { position: sticky; bottom: 0; z-index: 1; flex-wrap: wrap; background: var(--bg-card); }
 }
 
 /* ---- 惯性导航：位置漂移俯视图 + 读数表 ---- */

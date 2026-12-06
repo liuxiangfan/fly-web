@@ -99,18 +99,30 @@ export default defineConfig({
   plugins: [
     sharedWorkerUrls(),
     {
-      // 只处理与 Three 内置 ShaderChunk 完全相等的字面量；保留换行、宏和注释。
+      // 只处理 Three 内置 shader；保留全部 token、预处理指令与循环展开边界。
       name: "compact-three-glsl",
       apply: "build",
       transform(code, id) {
         if (!id.endsWith("/three/build/three.module.js")) return;
+        const tokenPattern = /[a-zA-Z_]\w*|0[xX][\da-fA-F]+[uU]?|(?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?[uUfF]?|<<=|>>=|\+\+|--|&&|\|\||\^\^|<=|>=|==|!=|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|<<|>>|\/\/|\/\*|\*\/|\S/g;
         const shaders = new Map(Object.values(ShaderChunk).filter(s => !s.includes("/*") && !s.includes("\\")).map(s => {
-          const compact = s.split("\n").map(raw => {
-            const line = raw.trimStart();
-            return /^#|\/\//.test(line) ? line : line
-              .replace(/[ \t]*([(),;{}\[\]])[ \t]*|(?<=\w) ([=+*/<>-]) (?=\w)/g, "$1$2");
-          }).join("\n");
-          return [JSON.stringify(s), JSON.stringify(compact)] as const;
+          const lines: string[] = [], run: string[] = [];
+          const flush = () => {
+            const tokens = run.join(" ").match(tokenPattern) ?? [];
+            lines.push(tokens.map((token, i) => {
+              if (!i) return token;
+              const pair = (tokens[i - 1] + token).match(tokenPattern)!;
+              return pair.length === 2 && pair[0] === tokens[i - 1] && pair[1] === token ? token : " " + token;
+            }).join(""));
+            run.length = 0;
+          };
+          for (const raw of s.split("\n")) {
+            const line = raw.replace(/\/\/.*$/, "").trim();
+            if (line.startsWith("#")) { if (run.length) flush(); lines.push(line); }
+            else if (line) run.push(line);
+          }
+          if (run.length) flush();
+          return [JSON.stringify(s), JSON.stringify(lines.join("\n"))] as const;
         }));
         return code.replace(/^((?:var|const) [\w$]+ = )(".*");$/gm,
           (decl, prefix, literal) => shaders.has(literal) ? prefix + shaders.get(literal) + ";" : decl);

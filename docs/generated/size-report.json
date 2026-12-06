@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T07:37:43.356Z",
-  "sourceCommit": "9d32ed7f858e92372b940e9bce62f875eab3c704",
-  "sourceDigest": "33ce541864a41c7cf13a46d8820e57f3",
-  "distHash": "2b9e1311a7166393",
-  "buildId": "33ce541864a4-2b9e1311a7166393",
+  "generatedAt": "2026-12-06T09:24:21.498Z",
+  "sourceCommit": "bf25f35b6a5d4fb68b1dcb9463773ab4ac6e67c6",
+  "sourceDigest": "a1eb5dddff996e3e362d98c86f670a16",
+  "distHash": "ea916116651d8586",
+  "buildId": "a1eb5dddff99-ea916116651d8586",
   "driftProblems": [],
   "note": "体积归因用的是一次**带 sourcemap 的独立重建**（临时目录，测完即删），不修改 dist/；chunk 级 raw/gzip 与 dist/ 同源同配置。",
   "chunks": [
     {
-      "name": "three-D_W50uSF.js",
-      "file": "assets/three-D_W50uSF.js",
+      "name": "three-BQi4ixf8.js",
+      "file": "assets/three-BQi4ixf8.js",
       "kind": "vendor-three",
-      "raw": 489546,
-      "gzip": 121875
+      "raw": 485606,
+      "gzip": 121307
     },
     {
-      "name": "index-BgXqF2Rr.js",
-      "file": "assets/index-BgXqF2Rr.js",
+      "name": "index-CX4q6BpW.js",
+      "file": "assets/index-CX4q6BpW.js",
       "kind": "main",
       "raw": 168352,
-      "gzip": 63160
+      "gzip": 63159
     },
     {
       "name": "teaching-ui-C3aqZK1i.js",
@@ -108,8 +108,8 @@
     }
   ],
   "totals": {
-    "gzipSum": 335742,
-    "rawSum": 1076322,
+    "gzipSum": 335173,
+    "rawSum": 1072382,
     "files": 14
   },
   "mainAttribution": {

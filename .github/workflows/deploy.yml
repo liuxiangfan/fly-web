@@ -168,4 +168,5 @@ jobs:
         with:
           name: smoke-suite-logs
           path: .audit-smoke/suite
+          include-hidden-files: true
           if-no-files-found: ignore

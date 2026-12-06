@@ -84,6 +84,7 @@ jobs:
         with:
           name: smoke-${{ matrix.shard }}-logs
           path: .audit-smoke/ci
+          include-hidden-files: true
           if-no-files-found: ignore
 
   # 稳定性验收（push 到 ci-stability / ci-stability-win 分支）：Windows 连续 5 次完整冒烟。
