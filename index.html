@@ -1127,6 +1127,25 @@
               <button type="button" class="btn" id="btn-tuning-cancel" hidden>取消</button>
             </div>
           </section>
+          <details id="tuning-ai-settings" class="tuning-settings">
+            <summary>AI 设置 <span class="tuning-optional">服务与模型</span></summary>
+            <p class="hint" id="ai-connection-status" role="status">展开后读取本机配置。</p>
+            <div class="tuning-section">
+              <label for="ai-base-url">Base URL</label>
+              <input id="ai-base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false" />
+              <label for="ai-api-key">API Key</label>
+              <input id="ai-api-key" type="password" placeholder="未设置；无需鉴权可留空" autocomplete="off" />
+              <label class="check-row"><input id="ai-clear-key" type="checkbox" /> 清除已存 Key</label>
+              <label for="ai-model">模型名称</label>
+              <input id="ai-model" type="text" placeholder="填写服务支持的模型 ID" autocomplete="off" spellcheck="false" />
+              <div class="row btn-row">
+                <button type="button" class="btn" id="btn-ai-config-save" disabled>保存配置</button>
+                <button type="button" class="btn" id="btn-ai-test" disabled>测试连接</button>
+                <button type="button" class="btn" id="btn-ai-test-cancel" hidden>取消测试</button>
+              </div>
+              <p class="hint">OpenAI 兼容 Chat Completions。测试会调用模型并可能产生用量，不发送实验数据；配置仅存于本机服务。</p>
+            </div>
+          </details>
         </aside>
         <main class="tuning-main">
           <div class="tuning-actionbar">
@@ -1152,6 +1171,7 @@
               </div>
               <div id="ai-result"></div>
             </section>
+            <section id="tuning-history" class="tuning-results" hidden aria-label="历史调参报告"></section>
           </div>
           <div class="tuning-footer">
             <button type="button" class="btn" id="btn-tuning-export" disabled>导出报告</button>

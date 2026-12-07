@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
 import { createServer, request } from "node:http";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { createTuningAiServer, extractSuggestion, validateAiSummary, validateUpstream, MAX_SUMMARIES } from "./tuning-ai-server.mjs";
 
@@ -46,6 +48,564 @@ async function proxyFixture(options = {}) {
     send: (text = summaryTextOf()) => fetch(`${base}/api/ai/advise`, { method: "POST", headers, body: summaryBody(text) }) };
 }
 
+const postAi = (proxy, action, payload = {}, headers = {}) => fetch(`${proxy.base}/api/ai/${action}`, {
+  method: "POST", headers: { ...proxy.headers, ...headers }, body: JSON.stringify(payload),
+});
+const getSession = async proxy => (await fetch(`${proxy.base}/api/ai/session`, { headers: { origin: proxy.base } })).json();
+async function saveConfig(proxy, payload) {
+  const response = await postAi(proxy, "config", payload);
+  assert.equal(response.status, 200);
+  const session = await response.json();
+  proxy.headers["x-tuning-session"] = session.token;
+  return session;
+}
+const testEnvelope = (usage) => JSON.stringify({ choices: [{ message: { content: '{"ok":true}' }, finish_reason: "stop" }], usage });
+async function expectFailure(response, status, error, forwarded) {
+  assert.equal(response.status, status);
+  const body = await response.json();
+  assert.equal(body.error, error);
+  assert.equal(body.forwarded, forwarded);
+  assert.match(body.message, /[\u4e00-\u9fff]/);
+  return body;
+}
+
+test("配置地址：规范化根路径和完整接口，拒绝身份、query/hash及公网 HTTP", () => {
+  for (const [input, expected] of [
+    ["https://api.example.com/v1///", "https://api.example.com/v1"],
+    ["https://api.example.com/v1/chat/completions///", "https://api.example.com/v1"],
+    ["https://api.example.com/v1//chat/completions/", "https://api.example.com/v1"],
+    ["https://api.example.com/chat/completions", "https://api.example.com/"],
+    ["http://[::1]:11434/v1/", "http://[::1]:11434/v1"],
+    ["http://localhost:11434/v1", "http://localhost:11434/v1"],
+  ]) assert.equal(validateUpstream(input)?.href, expected);
+  for (const input of ["https://example.com/v1?key=secret", "https://example.com/v1?", "https://example.com/v1#secret",
+    "https://example.com/v1#", "https://user@example.com/v1", "https://:secret@example.com/v1", "https://@example.com/v1",
+    "http://localhost.evil.example/v1", "ftp://localhost/v1", "http://10.0.0.1/v1", "", null, {}, []]) {
+    assert.equal(validateUpstream(input), null);
+  }
+});
+
+test("本机会话：每实例独立令牌、只读零上游请求，页面 GET/HEAD 明确标识代理", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; return new Response(testEnvelope()); };
+  const first = await proxyFixture({ upstreamBase: "", model: "", fetchImpl,
+    dist: fileURLToPath(new URL("..", import.meta.url)) });
+  const second = await proxyFixture({ fetchImpl });
+  try {
+    const session = await getSession(first), other = await getSession(second);
+    assert.equal(session.configured, false); assert.equal(session.baseUrl, "");
+    assert.equal(session.hasKey, false); assert.equal(session.revision, 0); assert.equal(session.tested, false);
+    assert.equal(session.model, null); assert.equal(session.upstreamHost, null);
+    assert.match(session.token, /^[a-f0-9]{64}$/); assert.notEqual(session.token, other.token);
+    assert.deepEqual(session.capabilities, { settings: true, test: true });
+    assert.deepEqual(await getSession(first), session);
+    await expectFailure(await postAi(second, "test", {}, { "x-tuning-session": session.token }), 403, "session", false);
+    await expectFailure(await postAi(first, "test"), 503, "upstream_not_configured", false);
+    await expectFailure(await first.send(), 503, "upstream_not_configured", false);
+    for (const method of ["GET", "HEAD"]) {
+      const page = await fetch(first.base, { method });
+      assert.equal(page.status, 200); assert.equal(page.headers.get("x-tuning-ai"), "1");
+      if (method === "HEAD") assert.equal(await page.text(), "");
+      else await page.arrayBuffer();
+    }
+    assert.equal(calls, 0);
+  } finally { await close(first.server); await close(second.server); }
+});
+
+test("进程内配置：保存不调用上游，Key 保留/清除/替换，完整地址只追加一次接口", async () => {
+  const requests = [];
+  const upstream = createServer((req, res) => {
+    let body = "";
+    req.on("data", chunk => { body += chunk; });
+    req.on("end", () => {
+      requests.push({ url: req.url, authorization: req.headers.authorization, body: JSON.parse(body) });
+      res.end(testEnvelope());
+    });
+  });
+  const port = await listen(upstream), baseUrl = `http://127.0.0.1:${port}/v1`;
+  const proxy = await proxyFixture({ upstreamBase: "", model: "", apiKey: "startup-secret" });
+  try {
+    const initial = await getSession(proxy);
+    const saved = await saveConfig(proxy, { baseUrl: `${baseUrl}/chat/completions///`, model: " fake-one " });
+    assert.equal(saved.baseUrl, baseUrl); assert.equal(saved.model, "fake-one");
+    assert.equal(saved.hasKey, true); assert.equal(saved.revision, 1); assert.equal(saved.tested, false);
+    assert.notEqual(saved.token, initial.token); assert.equal(saved.configured, true);
+    assert.deepEqual(await getSession(proxy), saved); assert.equal(requests.length, 0);
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    assert.equal(requests[0].url, "/v1/chat/completions");
+    assert.equal(requests[0].authorization, "Bearer startup-secret");
+    const unchanged = await saveConfig(proxy, { baseUrl: `${baseUrl}///`, model: "fake-one" });
+    assert.equal(unchanged.revision, 1); assert.equal(unchanged.tested, true);
+    assert.notEqual(unchanged.token, saved.token); assert.equal(requests.length, 1);
+    await expectFailure(await postAi(proxy, "test", {}, { "x-tuning-session": saved.token }), 403, "session", false);
+    const cleared = await saveConfig(proxy, { baseUrl, model: "fake-two", apiKey: "" });
+    assert.equal(cleared.hasKey, false); assert.equal(cleared.revision, 2); assert.equal(cleared.tested, false);
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    assert.equal(requests[1].authorization, undefined); assert.equal(requests[1].body.model, "fake-two");
+    const replaced = await saveConfig(proxy, { baseUrl: baseUrl.replace("/v1", "/v2"), model: "fake-two", apiKey: "replacement-secret" });
+    assert.equal(replaced.hasKey, true); assert.equal(replaced.revision, 3); assert.equal(replaced.tested, false);
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    assert.equal(requests[2].url, "/v2/chat/completions");
+    assert.equal(requests[2].authorization, "Bearer replacement-secret");
+    for (const value of [initial, saved, unchanged, cleared, replaced, await getSession(proxy)]) {
+      assert.doesNotMatch(JSON.stringify(value), /startup-secret|replacement-secret|apiKey/);
+    }
+  } finally { await close(proxy.server); await close(upstream); }
+});
+
+test("Key 空白回环反例：启动与保存统一去空白，HTTP 有效 Key 回显仍被隐藏", async () => {
+  const keys = ["fictional-startup-key", "fictional-saved-key"];
+  const authorizations = [];
+  const upstream = createServer((req, res) => {
+    req.resume(); authorizations.push(req.headers.authorization);
+    const key = req.headers.authorization?.slice("Bearer ".length).trim();
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+      observations: [key], hypotheses: [key], validation: [key], risks: [key], candidates: [],
+    }) } }] }));
+  });
+  const port = await listen(upstream), baseUrl = `http://127.0.0.1:${port}/v1`;
+  const proxy = await proxyFixture({ upstreamBase: baseUrl, apiKey: `  ${keys[0]}  ` });
+  try {
+    for (const [index, key] of keys.entries()) {
+      if (index) await saveConfig(proxy, { baseUrl, model: "fake", apiKey: `${key}   ` });
+      const response = await proxy.send();
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.equal(authorizations[index], `Bearer ${key}`);
+      for (const field of ["observations", "hypotheses", "validation", "risks"]) {
+        assert.deepEqual(body.suggestion[field], ["[已隐藏]"]);
+      }
+      assert.equal(JSON.stringify(body).includes(key), false);
+    }
+    const saved = await getSession(proxy);
+    const unchanged = await saveConfig(proxy, { baseUrl, model: "fake", apiKey: `  ${keys[1]} ` });
+    assert.equal(unchanged.revision, saved.revision);
+    assert.equal(unchanged.hasKey, true);
+    const cleared = await saveConfig(proxy, { baseUrl, model: "fake", apiKey: "   " });
+    assert.equal(cleared.hasKey, false);
+    assert.equal(authorizations.length, 2);
+  } finally { await close(proxy.server); await close(upstream); }
+});
+
+test("Key 截断回环反例：解码后先脱敏再 trim/截至500，转义与超长 Key 不泄漏前缀", async () => {
+  const fields = ["observations", "hypotheses", "validation", "risks"];
+  let key, values;
+  const upstream = createServer((req, res) => {
+    req.resume();
+    assert.equal(req.headers.authorization, `Bearer ${key}`);
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+      ...Object.fromEntries(fields.map(field => [field, values])), candidates: [],
+    }) } }] }));
+  });
+  const port = await listen(upstream), baseUrl = `http://127.0.0.1:${port}/v1`;
+  const proxy = await proxyFixture({ upstreamBase: baseUrl });
+  try {
+    for (key of ['fictional-"quoted\\key-canary', `fictional-${"k".repeat(510)}-end`]) {
+      values = [key, `  ${key}  `, `${"x".repeat(490)}${key}`, `${"x".repeat(499)}${key}`];
+      await saveConfig(proxy, { baseUrl, model: "fake", apiKey: key });
+      const response = await proxy.send();
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      for (const field of fields) {
+        assert.deepEqual(body.suggestion[field], ["[已隐藏]", "[已隐藏]", `${"x".repeat(490)}[已隐藏]`, `${"x".repeat(499)}[`]);
+        assert.ok(body.suggestion[field].every(value => value.length <= 500));
+      }
+      assert.equal(JSON.stringify(body).includes("fictional-"), false);
+    }
+  } finally { await close(proxy.server); await close(upstream); }
+});
+
+test("fixture 出站反例：只调用自身假上游精确 origin，其他 HTTPS/端口/主机在 fetch 前拒绝", { timeout: 15000 }, async () => {
+  const port = await freePort(), upstreamOrigin = `http://127.0.0.1:${port + 1}`;
+  const fixtureUrl = new URL("./fixtures/tuning-settings-server.mjs", import.meta.url).href;
+  const fetchOrigins = [];
+  // 即使 fixture 回归，也在真正联网前拦住所有非自身目标；IPC 记录检测的是 fetch 调用而非网络失败。
+  const child = spawn(process.execPath, ["--input-type=module", "--eval", `
+    const nativeFetch = globalThis.fetch;
+    globalThis.fetch = (url, init) => {
+      const origin = new URL(url).origin;
+      process.send({ fetchOrigin: origin });
+      if (origin !== ${JSON.stringify(upstreamOrigin)}) throw new Error("test blocked outbound fetch");
+      return nativeFetch(url, init);
+    };
+    await import(${JSON.stringify(fixtureUrl)});
+  `], { env: { TUNING_FIXTURE_PORT: String(port) }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  const exited = once(child, "exit");
+  child.on("message", message => { fetchOrigins.push(message.fetchOrigin); });
+  let stderr = "";
+  child.stderr.on("data", chunk => { stderr += chunk; });
+  try {
+    const output = await Promise.race([
+      once(child.stdout, "data").then(([chunk]) => JSON.parse(String(chunk))),
+      exited.then(() => { throw new Error(`fixture 启动失败：${stderr}`); }),
+    ]);
+    assert.equal(output.baseUrl, `${upstreamOrigin}/v1`);
+    const base = `http://127.0.0.1:${port}`;
+    const proxy = { base, headers: { origin: base, "content-type": "application/json" } };
+    proxy.headers["x-tuning-session"] = (await getSession(proxy)).token;
+    await saveConfig(proxy, { baseUrl: output.baseUrl, model: "fixture-ok", apiKey: "fictional-fixture-key" });
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    assert.equal((await postAi(proxy, "advise", JSON.parse(summaryBody(summaryTextOf())))).status, 200);
+    const allowedCalls = fetchOrigins.length;
+    assert.equal(allowedCalls, 2);
+    for (const baseUrl of ["https://fixture-external.invalid/v1", `${base}/v1`,
+      `http://localhost:${port + 1}/v1`, `https://127.0.0.1:${port + 1}/v1`,
+      `https://127.0.0.1.fixture-external.invalid:${port + 1}/v1`]) {
+      await saveConfig(proxy, { baseUrl, model: "fixture-ok" });
+      for (const [action, payload] of [["test", {}], ["advise", JSON.parse(summaryBody(summaryTextOf()))]]) {
+        await expectFailure(await postAi(proxy, action, payload), 502, "upstream_unreachable", true);
+      }
+    }
+    assert.equal(fetchOrigins.length, allowedCalls, "被拒目标不得调用网络 fetch");
+    await saveConfig(proxy, { baseUrl: output.baseUrl, model: "fixture-ok" });
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    assert.deepEqual(fetchOrigins, Array(3).fill(upstreamOrigin));
+    assert.equal(stderr, "");
+  } finally { child.kill(); await exited; }
+});
+
+test("配置反例：非法字段、地址、模型和密钥不修改会话且不转发", async () => {
+  let calls = 0;
+  const proxy = await proxyFixture({ fetchImpl: async () => { calls++; return new Response(testEnvelope()); } });
+  const good = { baseUrl: "http://127.0.0.1:1/v1", model: "fake" };
+  try {
+    const initial = await getSession(proxy);
+    for (const [payload, error] of [
+      [null, "bad_config"], [[], "bad_config"], [{}, "bad_config"], [{ ...good, extra: "secret" }, "bad_config"],
+      ...["", "garbage", "http://example.com/v1", "https://user:secret@example.com/v1", "https://example.com/v1?key=secret",
+        "https://example.com/v1#secret", null, 12].map(baseUrl => [{ ...good, baseUrl }, "bad_base_url"]),
+      ...["", "  ", null, {}, 123, "a\nb", "x".repeat(201)].map(model => [{ ...good, model }, "bad_model"]),
+      ...[null, 123, {}, "bad\r\nheader", "密钥", "x".repeat(8193)].map(apiKey => [{ ...good, apiKey }, "bad_key"]),
+    ]) {
+      const body = await expectFailure(await postAi(proxy, "config", payload), 400, error, false);
+      assert.doesNotMatch(JSON.stringify(body), /secret|example\.com/);
+      assert.deepEqual(await getSession(proxy), initial);
+    }
+    await expectFailure(await fetch(`${proxy.base}/api/ai/config`, { headers: proxy.headers }), 405, "method", false);
+    assert.equal(calls, 0);
+  } finally { await close(proxy.server); }
+});
+
+test("所有 mutation：Host/Origin/会话/JSON MIME 与请求体限制一致，拒绝时 forwarded=false", async () => {
+  let calls = 0;
+  const proxy = await proxyFixture({ fetchImpl: async () => { calls++; return new Response(testEnvelope()); } });
+  try {
+    for (const action of ["config", "test", "advise"]) {
+      await expectFailure(await postAi(proxy, action, {}, { origin: "https://evil.example" }), 403, "bad_origin", false);
+      await expectFailure(await postAi(proxy, action, {}, { "x-tuning-session": "wrong" }), 403, "session", false);
+      for (const contentType of ["text/plain", "application/jsonp", "application/json-extra", ""]) {
+        await expectFailure(await postAi(proxy, action, {}, { "content-type": contentType }), 415, "content_type", false);
+      }
+      const badHost = await new Promise((resolve, reject) => {
+        const req = request(`${proxy.base}/api/ai/${action}`, { method: "POST", headers: { ...proxy.headers, host: "evil.example" } }, res => {
+          let text = "";
+          res.on("data", chunk => { text += chunk; });
+          res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(text) }));
+        });
+        req.once("error", reject); req.end("{}");
+      });
+      assert.equal(badHost.status, 403); assert.equal(badHost.body.error, "bad_host"); assert.equal(badHost.body.forwarded, false);
+      for (const body of ["{", JSON.stringify({ oversized: "x".repeat(256 * 1024) })]) {
+        await expectFailure(await fetch(`${proxy.base}/api/ai/${action}`, { method: "POST", headers: proxy.headers, body }), 400, "bad_body", false);
+      }
+    }
+    for (const body of [null, [], { summaryText: "private-experiment" }, { apiKey: "private-key" }]) {
+      await expectFailure(await postAi(proxy, "test", body), 400, "bad_test", false);
+    }
+    assert.equal(calls, 0);
+  } finally { await close(proxy.server); }
+});
+
+test("连接测试：仅发送固定最小 JSON 提示、保留推理预算且用量数字白名单脱敏", async () => {
+  let sent, calls = 0, valid = true;
+  const proxy = await proxyFixture({ apiKey: "secret-for-test", fetchImpl: async (url, init) => {
+    calls++; sent = { url, ...init, body: JSON.parse(init.body) };
+    return new Response(valid ? testEnvelope({ prompt_tokens: 8, completion_tokens: 4, total_tokens: 12,
+      prompt_tokens_details: { cached_tokens: 2, secret: "secret-for-test" },
+      completion_tokens_details: { reasoning_tokens: 3, audio_tokens: "secret-for-test" },
+      private: "secret-for-test", model: "secret-for-test" }) : "private-upstream-body secret-for-test");
+  } });
+  try {
+    assert.equal((await getSession(proxy)).tested, false); assert.equal(calls, 0);
+    const response = await postAi(proxy, "test", {}, { "content-type": "application/json; charset=utf-8" });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body, { ok: true, model: "fake", upstreamHost: "127.0.0.1:1", revision: 0, forwarded: true,
+      usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12,
+        prompt_tokens_details: { cached_tokens: 2 }, completion_tokens_details: { reasoning_tokens: 3 } } });
+    assert.equal(sent.method, "POST"); assert.equal(sent.redirect, "error");
+    assert.equal(sent.url.pathname, "/v1/chat/completions"); assert.equal(sent.headers.authorization, "Bearer secret-for-test");
+    assert.equal(sent.body.model, "fake"); assert.equal(sent.body.max_tokens, 8192);
+    assert.deepEqual(sent.body.messages.map(message => message.role), ["system", "user"]);
+    assert.ok(JSON.stringify(sent.body.messages).length < 250);
+    assert.doesNotMatch(JSON.stringify(sent.body), /summary|baseline|restrictions|候选|姿态|secret-for-test/);
+    assert.equal((await getSession(proxy)).tested, true); assert.equal(calls, 1);
+    valid = false;
+    const failed = await expectFailure(await postAi(proxy, "test"), 502, "upstream_json", true);
+    assert.doesNotMatch(JSON.stringify(failed), /private-upstream-body|secret-for-test/);
+    assert.equal((await getSession(proxy)).tested, false);
+    valid = true;
+    assert.equal((await postAi(proxy, "test")).status, 200); assert.equal((await getSession(proxy)).tested, true);
+    assert.equal(calls, 3, "每个显式测试只调用一次，不隐式重试");
+  } finally { await close(proxy.server); }
+});
+
+test("上游错误分类：测试和建议共用固定中文脱敏响应，401/403/模型/限流分别可辨", async () => {
+  let status = 401, calls = 0;
+  const upstream = createServer((req, res) => {
+    req.resume(); calls++;
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: { message: `private-body ${req.headers.authorization}`, model: "private-model" } }));
+  });
+  const port = await listen(upstream);
+  const proxy = await proxyFixture({ upstreamBase: `http://127.0.0.1:${port}/v1`, apiKey: "leak-canary-key" });
+  try {
+    for (const [code, error] of [[401, "upstream_auth"], [403, "upstream_forbidden"], [400, "upstream_model"],
+      [404, "upstream_model"], [429, "upstream_rate_limit"], [500, "upstream_http"], [418, "upstream_http"]]) {
+      status = code;
+      let message;
+      for (const action of ["test", "advise"]) {
+        const response = action === "test" ? await postAi(proxy, action) : await proxy.send();
+        const body = await expectFailure(response, 502, error, true);
+        assert.equal(body.status, code);
+        assert.deepEqual(Object.keys(body).sort(), ["error", "forwarded", "message", "status"]);
+        assert.doesNotMatch(JSON.stringify(body), /leak-canary-key|private-body|private-model|Bearer/);
+        if (message) assert.equal(body.message, message);
+        message = body.message;
+      }
+      assert.equal((await getSession(proxy)).tested, false);
+    }
+    assert.equal(calls, 14);
+  } finally { await close(proxy.server); await close(upstream); }
+});
+
+test("上游协议反例：JSON/envelope/截断/建议 Schema 分开，异常与用量均不回显 Key", async () => {
+  let output = "", networkError = false, calls = 0;
+  const proxy = await proxyFixture({ apiKey: "canary-secret", fetchImpl: async () => {
+    calls++;
+    if (networkError) throw new Error("private-network-error canary-secret");
+    return new Response(output);
+  } });
+  const envelope = content => JSON.stringify({ choices: [{ message: { content } }] });
+  try {
+    for (const [text, error] of [
+      ["private-body canary-secret", "upstream_json"], ["null", "upstream_shape"], ["[]", "upstream_shape"],
+      ['{"choices":{}}', "upstream_shape"], ['{"choices":[]}', "upstream_shape"],
+      [envelope(null), "upstream_shape"], [envelope({ ok: true }), "upstream_shape"],
+      [JSON.stringify({ choices: [{ message: { content: "canary-secret" }, finish_reason: "length" }] }), "upstream_truncated"],
+    ]) {
+      output = text;
+      for (const response of [await postAi(proxy, "test"), await proxy.send()]) {
+        const body = await expectFailure(response, 502, error, true);
+        assert.doesNotMatch(JSON.stringify(body), /private-body|canary-secret/);
+      }
+    }
+    for (const text of ["[]", "null", '{"ok":false}', '{"ok":true,"extra":"canary-secret"}', '{"ok":"true"}']) {
+      output = envelope(text);
+      await expectFailure(await postAi(proxy, "test"), 502, "upstream_shape", true);
+    }
+    output = envelope("```json\n{\"ok\":true}\n```");
+    await expectFailure(await postAi(proxy, "test"), 502, "upstream_json", true);
+    for (const content of ["not-json canary-secret", '{"private":"canary-secret"}',
+      JSON.stringify({ observations: [], hypotheses: [], validation: [], risks: [], candidates: [{ kp: 101, ki: 0 }] })]) {
+      output = envelope(content);
+      const body = await expectFailure(await proxy.send(), 502, "suggestion_invalid", true);
+      assert.doesNotMatch(JSON.stringify(body), /canary-secret/);
+    }
+    networkError = true;
+    for (const response of [await postAi(proxy, "test"), await proxy.send()]) {
+      const body = await expectFailure(response, 502, "upstream_unreachable", true);
+      assert.doesNotMatch(JSON.stringify(body), /canary-secret|private-network-error/);
+    }
+    networkError = false;
+    output = testEnvelope({ total_tokens: "canary-secret", completion_tokens: -1, prompt_tokens: 0, private: "canary-secret" });
+    assert.deepEqual((await (await postAi(proxy, "test")).json()).usage, { prompt_tokens: 0 });
+    output = envelope(JSON.stringify({ observations: ["reflected canary-secret"], hypotheses: ["canary-secret"],
+      validation: ["canary-secret"], risks: ["canary-secret"], candidates: [] }));
+    const advised = await (await proxy.send()).json();
+    assert.equal(advised.revision, 0); assert.equal(advised.forwarded, true);
+    assert.deepEqual(advised.suggestion.observations, ["reflected [已隐藏]"]);
+    assert.doesNotMatch(JSON.stringify(advised), /canary-secret/);
+    assert.equal(advised.usage, null);
+    assert.equal(calls, 29);
+  } finally { await close(proxy.server); }
+});
+
+test("重定向不携带 Key 跟随：测试/建议均中止且不会隐式重试", async () => {
+  let redirectedCalls = 0, calls = 0;
+  const target = createServer((req, res) => { req.resume(); redirectedCalls++; res.end(testEnvelope()); });
+  const targetPort = await listen(target);
+  const upstream = createServer((req, res) => {
+    req.resume(); calls++;
+    res.writeHead(302, { location: `http://127.0.0.1:${targetPort}/private` }); res.end();
+  });
+  const port = await listen(upstream);
+  const proxy = await proxyFixture({ upstreamBase: `http://127.0.0.1:${port}/v1`, apiKey: "redirect-secret" });
+  try {
+    await expectFailure(await postAi(proxy, "test"), 502, "upstream_unreachable", true);
+    await expectFailure(await proxy.send(), 502, "upstream_unreachable", true);
+    assert.equal(calls, 2); assert.equal(redirectedCalls, 0);
+  } finally { await close(proxy.server); await close(upstream); await close(target); }
+});
+
+test("配置竞态：慢请求读完 body 后重查令牌，config/test/advise 都不能越过轮换", async () => {
+  let calls = 0;
+  const proxy = await proxyFixture({ fetchImpl: async () => { calls++; return new Response(testEnvelope()); } });
+  const config = { baseUrl: "http://127.0.0.1:1/v1", model: "fake" };
+  let client;
+  try {
+    for (const action of ["config", "test", "advise"]) {
+      const body = action === "config" ? JSON.stringify({ ...config, model: "stale-model" })
+        : action === "test" ? "{}" : summaryBody(summaryTextOf());
+      const entered = new Promise(resolve => proxy.server.once("request", resolve));
+      const response = new Promise((resolve, reject) => {
+        client = request(`${proxy.base}/api/ai/${action}`, { method: "POST", headers: proxy.headers }, res => {
+          let text = "";
+          res.on("data", chunk => { text += chunk; });
+          res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(text) }));
+        });
+        client.once("error", reject); client.write(body.slice(0, 1));
+      });
+      await entered;
+      const oldToken = proxy.headers["x-tuning-session"];
+      const saved = await saveConfig(proxy, config);
+      assert.notEqual(saved.token, oldToken);
+      client.end(body.slice(1));
+      const stale = await response;
+      assert.equal(stale.status, 403); assert.equal(stale.body.error, "session"); assert.equal(stale.body.forwarded, false);
+      assert.deepEqual(await getSession(proxy), saved);
+    }
+    assert.equal(calls, 0);
+  } finally { client?.destroy(); await close(proxy.server); }
+});
+
+test("单在途跨端点：测试/建议互斥，配置 409 busy，不旋转令牌或消耗未发送摘要", async () => {
+  let release, entered, calls = 0;
+  let started = new Promise(resolve => { entered = resolve; });
+  const proxy = await proxyFixture({ fetchImpl: async () => {
+    calls++; entered(); await new Promise(resolve => { release = resolve; });
+    return new Response(calls === 1 ? testEnvelope() : suggestionEnvelope());
+  } });
+  const config = { baseUrl: "http://127.0.0.1:1/v1", model: "new-model" }, text = summaryTextOf();
+  try {
+    const initial = await getSession(proxy), testing = postAi(proxy, "test");
+    await started;
+    await expectFailure(await postAi(proxy, "config", config), 409, "busy", false);
+    await expectFailure(await postAi(proxy, "test"), 429, "busy", false);
+    await expectFailure(await proxy.send(text), 429, "busy", false);
+    assert.deepEqual(await getSession(proxy), initial);
+    release(); assert.equal((await testing).status, 200);
+    started = new Promise(resolve => { entered = resolve; });
+    const advising = proxy.send(text);
+    await started;
+    await expectFailure(await postAi(proxy, "config", config), 409, "busy", false);
+    await expectFailure(await postAi(proxy, "test"), 429, "busy", false);
+    await expectFailure(await proxy.send(), 429, "busy", false);
+    release();
+    const result = await (await advising).json();
+    assert.equal(result.revision, 0); assert.equal(result.model, "fake"); assert.equal(result.forwarded, true);
+    assert.equal(calls, 2);
+    const saved = await saveConfig(proxy, config);
+    assert.equal(saved.revision, 1); assert.equal(saved.tested, false);
+    await expectFailure(await proxy.send(text), 409, "summary_replayed", false);
+    assert.equal(calls, 2);
+  } finally { release?.(); await close(proxy.server); }
+});
+
+test("失败恢复：失败摘要在改模型/换Key/相同保存后仍不重放，拒绝摘要可修复再发", async () => {
+  let calls = 0, failUpstream = true;
+  const proxy = await proxyFixture({ fetchImpl: async () => {
+    calls++;
+    return failUpstream ? new Response("private-body", { status: 401 }) : new Response(suggestionEnvelope());
+  } });
+  const text = summaryTextOf(), config = { baseUrl: "http://127.0.0.1:1/v1", model: "fixed-model", apiKey: "new-secret" };
+  try {
+    const invalid = JSON.parse(summaryBody(text)); invalid.summarySha256 = "0".repeat(64);
+    await expectFailure(await postAi(proxy, "advise", invalid), 409, "summary_changed", false);
+    assert.equal(calls, 0);
+    await expectFailure(await proxy.send(text), 502, "upstream_auth", true);
+    const saved = await saveConfig(proxy, config);
+    await expectFailure(await proxy.send(text), 409, "summary_replayed", false);
+    const unchanged = await saveConfig(proxy, config);
+    assert.equal(unchanged.revision, saved.revision); assert.notEqual(unchanged.token, saved.token);
+    await expectFailure(await proxy.send(text), 409, "summary_replayed", false);
+    failUpstream = false;
+    const result = await (await proxy.send()).json();
+    assert.equal(result.revision, 1); assert.equal(result.model, "fixed-model"); assert.equal(calls, 2);
+    assert.equal((await getSession(proxy)).tested, false, "只有显式连接测试更新测试结论");
+  } finally { await close(proxy.server); }
+});
+
+test("连接测试流边界：取消、1 MiB 超限、总超时均中止，失败可重新配置并测试", { timeout: 12000 }, async () => {
+  let mode = "disconnect", entered, closed;
+  let started = new Promise(resolve => { entered = resolve; });
+  let disconnected = new Promise(resolve => { closed = resolve; });
+  const upstream = createServer((req, res) => {
+    req.resume();
+    res.once("close", () => closed());
+    res.writeHead(200, { "content-type": "application/json" }); res.flushHeaders(); entered();
+    if (mode === "oversize") res.write(Buffer.alloc(1024 * 1024 + 1, 32));
+    if (mode === "success") res.end(testEnvelope());
+  });
+  const port = await listen(upstream), baseUrl = `http://127.0.0.1:${port}/v1`;
+  const proxy = await proxyFixture({ upstreamBase: baseUrl, timeoutMs: 300 });
+  const bounded = promise => Promise.race([promise, new Promise((_, reject) => {
+    const timer = setTimeout(() => reject(new Error("测试上游未及时断开")), 2000); timer.unref();
+  })]);
+  let client;
+  try {
+    client = request(`${proxy.base}/api/ai/test`, { method: "POST", headers: proxy.headers });
+    client.on("error", () => {}); client.end("{}");
+    await bounded(started); client.destroy(); await bounded(disconnected);
+    assert.equal((await getSession(proxy)).tested, false);
+    for (const [nextMode, error] of [["oversize", "upstream_too_large"], ["timeout", "timeout"]]) {
+      mode = nextMode;
+      disconnected = new Promise(resolve => { closed = resolve; });
+      await expectFailure(await postAi(proxy, "test"), 502, error, true);
+      await bounded(disconnected);
+      assert.equal((await getSession(proxy)).tested, false);
+    }
+    mode = "success";
+    const saved = await saveConfig(proxy, { baseUrl, model: "recovered" });
+    const success = await (await postAi(proxy, "test")).json();
+    assert.equal(success.ok, true); assert.equal(success.revision, saved.revision); assert.equal(success.model, "recovered");
+    assert.equal((await getSession(proxy)).tested, true);
+  } finally {
+    client?.destroy(); proxy.server.closeAllConnections(); upstream.closeAllConnections();
+    await close(proxy.server); await close(upstream);
+  }
+});
+
+test("取消迟到响应：上游忽略 abort 也不能写回 tested，释放后新配置可正常工作", { timeout: 10000 }, async () => {
+  let release, entered, aborted, calls = 0;
+  const started = new Promise(resolve => { entered = resolve; });
+  const cancelled = new Promise(resolve => { aborted = resolve; });
+  const proxy = await proxyFixture({ fetchImpl: async (_url, { signal }) => {
+    calls++;
+    if (calls === 1) {
+      signal.addEventListener("abort", aborted, { once: true }); entered();
+      await new Promise(resolve => { release = resolve; });
+    }
+    return new Response(testEnvelope());
+  } });
+  let client;
+  try {
+    client = request(`${proxy.base}/api/ai/test`, { method: "POST", headers: proxy.headers });
+    client.on("error", () => {}); client.end("{}");
+    await started; client.destroy(); await cancelled;
+    const config = { baseUrl: "http://127.0.0.1:1/v1", model: "new-after-cancel" };
+    await expectFailure(await postAi(proxy, "config", config), 409, "busy", false);
+    assert.equal((await getSession(proxy)).tested, false);
+    release(); await new Promise(resolve => setImmediate(resolve));
+    assert.equal((await getSession(proxy)).tested, false, "取消后的成功内容不得复活测试结论");
+    const saved = await saveConfig(proxy, config);
+    assert.equal(saved.tested, false); assert.equal(saved.revision, 1);
+    const success = await (await postAi(proxy, "test")).json();
+    assert.equal(success.ok, true); assert.equal(success.model, "new-after-cancel"); assert.equal(success.revision, 1);
+    assert.equal((await getSession(proxy)).tested, true); assert.equal(calls, 2);
+  } finally { client?.destroy(); release?.(); await close(proxy.server); }
+});
+
 test("摘要白名单：四算法/两来源合法，嵌套未知字段不放行", () => {
   for (const estimator of ["mahony", "madg", "comp", "kalman"]) for (const source of ["simulation", "recorded-imu"]) {
     const value = JSON.parse(summaryTextOf(estimator, source));
@@ -83,17 +643,23 @@ test("本机代理：单在途请求，失败/取消也不重放，不同摘要�
   } finally { release?.(); await close(proxy.server); }
 });
 
-test("本机代理：指纹集合固定1024项，满后拒绝且不遗忘最早摘要", { timeout: 20000 }, async () => {
+test("本机代理：指纹集合固定1024项，配置轮换不清零，连接测试不占建议预算", { timeout: 20000 }, async () => {
   let calls = 0;
-  const proxy = await proxyFixture({ fetchImpl: async () => { calls++; return new Response(suggestionEnvelope()); } });
+  const proxy = await proxyFixture({ fetchImpl: async (_url, init) => {
+    calls++;
+    return new Response(JSON.parse(init.body).messages[1].content.startsWith("调参实验摘要") ? suggestionEnvelope() : testEnvelope());
+  } });
   const first = summaryTextOf();
   try {
+    assert.equal((await postAi(proxy, "test")).status, 200);
     assert.equal((await proxy.send(first)).status, 200);
     for (let i = 1; i < MAX_SUMMARIES; i++) assert.equal((await proxy.send()).status, 200);
+    await saveConfig(proxy, { baseUrl: "http://127.0.0.1:1/v1", model: "new-after-full" });
     const full = await proxy.send();
-    assert.equal(full.status, 429); assert.equal((await full.json()).error, "summary_limit");
-    assert.equal((await proxy.send(first)).status, 409);
-    assert.equal(calls, MAX_SUMMARIES);
+    await expectFailure(full, 429, "summary_limit", false);
+    await expectFailure(await proxy.send(first), 409, "summary_replayed", false);
+    assert.equal((await postAi(proxy, "test")).status, 200, "建议预算用尽不阻止独立连接测试");
+    assert.equal(calls, MAX_SUMMARIES + 2);
   } finally { await close(proxy.server); }
 });
 
