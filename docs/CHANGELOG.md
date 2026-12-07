@@ -6,6 +6,12 @@
 >
 > 新增一轮里程碑时：在本文件顶部加一节（倒序），同步 PROJECT-STATE 的当前状态与验证入口。
 
+## 2026-12-07 · v0.5.2 发布验收
+
+- [PR #12](https://github.com/liuxiangfan/fly-web/pull/12) 已合入 `master`，合并提交 `cd83ae71f039a96d7ff4572c060a3d88d807394d`。PR 的 [CI 47814872313](https://github.com/liuxiangfan/fly-web/actions/runs/47814872313) gate、app108/108、devices21/21 与[完整套件 47814872388](https://github.com/liuxiangfan/fly-web/actions/runs/47814872388) 129/129 全部通过。
+- [生产部署 47818889927](https://github.com/liuxiangfan/fly-web/actions/runs/47818889927) 的 verify、deploy、部署后 smoke 与完整套件均通过。线上 `/build-provenance.json` 为 buildId `3a5dd2152429-81ac753b167e64fb`、源码摘要 `3a5dd2152429e17481b65af567371f6e`（148 文件）、提交 `cd83ae71f039`、worktree clean；部署后 smoke 确认 HTTP 200、时钟推进、五行评测、Canvas、页面/HTTP 身份一致、控制台零错误。下载的完整套件原件为 app108＋devices21＝129、0FAIL/0跳过/0重复/无非计划重启，身份与上述构建一致。
+- 发布结论按所有者要求表述为“AI 未必胜过本地策略”，不写入基于单一模型的推断理由；实采日志、四算法普遍收益、真机及 600 s 长稳仍未验证。体积 A/B 的结论保留在测试现场，不改变预算上限。
+
 ## 2026-12-07 · 真实 AI 接入与等候选数补充对照（本机）
 
 - 使用者配置的 `deepseek-v4.1-flash` 真实服务完成两轮策略建议及一次浏览器建议，凭据未回读；两轮策略各4个有效新候选、服务报告34690 tokens、建议合计17.582 s，浏览器用量未并入此数，货币成本未知。本次接管未新增模型请求。
