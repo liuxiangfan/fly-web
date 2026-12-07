@@ -6,8 +6,8 @@
  *   TUNING_AI_BASE_URL=http://127.0.0.1:11434/v1 TUNING_AI_MODEL=qwen2.5 \
  *   TUNING_AI_KEY=... node scripts/tuning-ai-server.mjs
  *
- * 公网上游只允许 HTTPS；HTTP 只允许回环模型。上游在进程启动时锁定，
- * 浏览器不能改转发地址；Key 只驻留服务进程，不回传、不写报告。
+ * 公网上游只允许 HTTPS；HTTP 只允许回环模型。配置可在同源会话内更新，
+ * 只驻留服务进程；Key 不回传、不写报告。
  */
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -16,25 +16,27 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const AI_KIND = "quaternion-attitude-demo/ai-suggestion";
-const SESSION = randomBytes(32).toString("hex");
 const MAX_BODY = 256 * 1024;
 const MAX_RESPONSE = 1024 * 1024;
 export const MAX_SUMMARIES = 1024;
 
 const asString = (v) => typeof v === "string" ? v.trim() : "";
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
-const isLoopback = (host) => host === "127.0.0.1" || host === "localhost" || host === "::1";
+const isLoopback = (host) => host === "127.0.0.1" || host === "localhost" || host === "[::1]";
 const short = (value, max = 500) => asString(value).slice(0, max);
-const list = (v, max = 12, len = 500) =>
-  Array.isArray(v) && v.length <= max && v.every(item => typeof item === "string") ? v.map(item => short(item, len)) : null;
+const list = (v, max = 12, len = 500, apiKey = "") =>
+  Array.isArray(v) && v.length <= max && v.every(item => typeof item === "string")
+    ? v.map(item => short(apiKey ? item.replaceAll(apiKey, "[已隐藏]") : item, len)) : null;
 
 export function validateUpstream(raw) {
+  if (typeof raw !== "string" || /[?#]/.test(raw)) return null;
   let url;
   try { url = new URL(raw); } catch { return null; }
-  if (url.username || url.password) return null;
-  if (url.protocol === "https:") return url;
-  if (url.protocol === "http:" && isLoopback(url.hostname)) return url;
-  return null;
+  if (url.username || url.password || /^[^:]+:\/\/[^/]*@/.test(raw.trim())) return null;
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url.hostname))) return null;
+  // 统一存 API 根地址；完整接口地址也只追加一次 /chat/completions。
+  url.pathname = url.pathname.replace(/\/+$/, "").replace(/\/chat\/completions$/, "").replace(/\/+$/, "");
+  return url;
 }
 
 // 仅作为建议的外层边界；更窄的任务搜索域与步距由本地复算校验。
@@ -120,7 +122,7 @@ export function validateAiSummary(summary) {
   return true;
 }
 
-export function extractSuggestion(content, estimator = "mahony") {
+export function extractSuggestion(content, estimator = "mahony", apiKey = "") {
   if (!Object.keys(suggestionSpecs).includes(estimator)) throw new Error("AI 建议算法非法");
   const { keys, ranges } = suggestionSpecs[estimator];
   const candidateLimit = estimator === "comp" || estimator === "kalman" ? 4 : 8;
@@ -135,10 +137,11 @@ export function extractSuggestion(content, estimator = "mahony") {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("AI 建议必须是对象");
   const allowed = new Set(["observations", "hypotheses", "searchSpace", "candidates", "validation", "risks"]);
   if (Object.keys(raw).some(key => !allowed.has(key))) throw new Error("AI 建议含未知字段");
-  const observations = list(raw.observations);
-  const hypotheses = list(raw.hypotheses);
-  const validation = list(raw.validation, 8);
-  const risks = list(raw.risks, 8);
+  // 在解码后的文本 trim/截断之前脱敏，避免 JSON 转义或截断破坏完整 Key 匹配。
+  const observations = list(raw.observations, 12, 500, apiKey);
+  const hypotheses = list(raw.hypotheses, 12, 500, apiKey);
+  const validation = list(raw.validation, 8, 500, apiKey);
+  const risks = list(raw.risks, 8, 500, apiKey);
   if (!observations || !hypotheses || !validation || !risks) throw new Error("AI 建议数组字段非法");
   let searchSpace = null;
   if (raw.searchSpace !== undefined) {
@@ -189,16 +192,70 @@ function json(res, status, body) {
   res.end(text);
 }
 
+const ERROR_MESSAGES = {
+  bad_host: "请求地址不受信任，请使用本机代理地址。",
+  bad_origin: "请求来源不受信任，请从本机代理页面操作。",
+  method: "请求方法不支持，请刷新页面后重试。",
+  session: "会话已更新，请重新读取配置并确认发送。",
+  content_type: "请求必须使用 application/json。",
+  bad_body: "请求内容不是有效的 JSON 或超过大小限制。",
+  bad_config: "配置格式无效，请填写地址、模型和可选的密钥。",
+  bad_base_url: "地址须为 HTTPS 或回环 HTTP，且不能含身份信息、查询参数或片段。",
+  bad_model: "模型名称不能为空或包含控制字符，请检查模型名称。",
+  bad_key: "密钥格式无效，请重新填写或留空清除。",
+  bad_test: "连接测试只接受空 JSON 对象，请重新发起测试。",
+  upstream_not_configured: "尚未配置 AI 服务，请先保存地址和模型。",
+  bad_summary: "实验摘要格式无效，请重新完成本地对照。",
+  summary_changed: "实验摘要已变化，请重新确认要发送的内容。",
+  summary_replayed: "此摘要已尝试发送，不能重放；请保留已消耗预算并生成新的摘要。",
+  summary_limit: "本进程的摘要请求数量已达上限，请停止追加请求。",
+  busy: "已有请求正在进行，请等待结束或取消后再操作。",
+  upstream_auth: "上游鉴权失败（401），请检查或更换 API Key。",
+  upstream_forbidden: "上游拒绝访问（403），请检查密钥权限和服务访问限制。",
+  upstream_model: "上游不接受此模型或接口请求，请检查模型名称、API 根地址及 Chat Completions 兼容性。",
+  upstream_rate_limit: "上游请求限流或额度不足，请检查额度并稍后显式重试。",
+  upstream_http: "上游服务返回错误，请检查服务状态后重试。",
+  upstream_json: "上游返回的内容不是有效 JSON，请检查 Chat Completions 兼容性。",
+  upstream_shape: "上游响应结构不兼容，请使用支持 Chat Completions 和 JSON 对象输出的模型。",
+  upstream_truncated: "上游在输出上限内未完成（推理模型可能耗尽 max_tokens）；请提高 TUNING_AI_MAX_TOKENS 后重启本机服务。",
+  suggestion_invalid: "上游建议不符合参数约束或建议结构，请更换模型或根据新的摘要重新请求。",
+  upstream_too_large: "上游响应超过 1 MiB 限制，已中止；请检查服务和模型。",
+  timeout: "上游请求超时，已中止；用量可能已经产生，请检查服务后显式重试。",
+  cancelled: "请求已取消，上游用量可能已经产生。",
+  upstream_unreachable: "无法完成上游连接，请检查地址、网络和服务状态。",
+  not_found: "请求的资源不存在，请检查本机代理地址。",
+};
+
+function fail(res, status, error, forwarded = false, upstreamStatus) {
+  json(res, status, { error, message: ERROR_MESSAGES[error], forwarded,
+    ...(upstreamStatus === undefined ? {} : { status: upstreamStatus }) });
+}
+
+// 用量只读数字白名单，不能透传上游附带的任意字段或错误回显。
+function usageOf(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const counts = (value, keys) => Object.fromEntries(keys.filter(key => Number.isSafeInteger(value?.[key]) && value[key] >= 0)
+    .map(key => [key, value[key]]));
+  const usage = counts(raw, ["prompt_tokens", "completion_tokens", "total_tokens"]);
+  for (const [key, keys] of [["prompt_tokens_details", ["cached_tokens", "audio_tokens"]],
+    ["completion_tokens_details", ["reasoning_tokens", "audio_tokens", "accepted_prediction_tokens", "rejected_prediction_tokens"]]]) {
+    const details = counts(raw[key], keys);
+    if (Object.keys(details).length) usage[key] = details;
+  }
+  return Object.keys(usage).length ? usage : null;
+}
+
 function readBody(req) {
   return new Promise((resolveBody, reject) => {
     let size = 0;
     const chunks = [];
     req.on("data", chunk => {
       size += chunk.length;
-      if (size > MAX_BODY) { reject(new Error("request too large")); req.destroy(); return; }
+      if (size > MAX_BODY) { chunks.length = 0; reject(new Error("request too large")); return; }
       chunks.push(chunk);
     });
     req.on("end", () => resolveBody(Buffer.concat(chunks).toString("utf8")));
+    req.on("aborted", () => reject(new Error("request aborted")));
     req.on("error", reject);
   });
 }
@@ -214,7 +271,7 @@ function serveStatic(res, dist, pathname) {
   const target = pathname === "/" ? "/index.html" : pathname;
   const file = resolve(dist, `.${target}`);
   if (!file.startsWith(resolve(dist) + sep) || !existsSync(file) || !statSync(file).isFile()) {
-    json(res, 404, { error: "not_found" });
+    fail(res, 404, "not_found");
     return;
   }
   const data = readFileSync(file);
@@ -223,66 +280,103 @@ function serveStatic(res, dist, pathname) {
     "content-length": data.length,
     "cache-control": target === "/index.html" ? "no-cache" : "public, max-age=3600",
     "x-content-type-options": "nosniff",
+    "x-tuning-ai": "1",
   });
   res.end(data);
 }
 
 export function createTuningAiServer(options) {
   const {
-    dist, port = 8787, upstreamBase, model, apiKey = "", timeoutMs = 120000, maxTokens = 8192,
+    dist, port = 8787, upstreamBase, timeoutMs = 120000, maxTokens = 8192,
     fetchImpl = fetch,
   } = options;
-  const upstream = upstreamBase ? validateUpstream(upstreamBase) : null;
-  if (upstreamBase && !upstream) throw new Error("上游必须是 HTTPS 或回环 HTTP");
+  let model = asString(options.model), apiKey = asString(options.apiKey);
+  let upstream = upstreamBase ? validateUpstream(upstreamBase) : null;
+  if (upstreamBase && !upstream) throw new Error(ERROR_MESSAGES.bad_base_url);
   const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const allowedOrigins = new Set([...allowedHosts].map(host => `http://${host}`));
-  const ready = Boolean(upstream && model);
+  const ready = () => Boolean(upstream && model);
   const seenHashes = new Set();
-  let inFlight = false;
+  let token = randomBytes(32).toString("hex"), revision = 0, tested = false, inFlight = false;
+  const session = () => ({
+    configured: ready(), token, model: model || null, upstreamHost: upstream ? upstream.host : null,
+    baseUrl: upstream ? upstream.href.replace(/\/+$/, "") : "", hasKey: Boolean(apiKey), revision, tested,
+    estimators: Object.keys(suggestionSpecs), limits: { timeoutMs, maxInputBytes: MAX_BODY },
+    capabilities: { settings: true, test: true },
+  });
   const server = createServer(async (req, res) => {
     const host = req.headers.host ?? "";
     const origin = req.headers.origin ?? "";
-    if (!allowedHosts.has(host)) { json(res, 403, { error: "bad_host" }); return; }
-    if (origin && !allowedOrigins.has(origin)) { json(res, 403, { error: "bad_origin" }); return; }
+    if (!allowedHosts.has(host)) { fail(res, 403, "bad_host"); return; }
+    if (origin && !allowedOrigins.has(origin)) { fail(res, 403, "bad_origin"); return; }
     const url = new URL(req.url ?? "/", `http://${host}`);
     if (url.pathname === "/api/ai/session" && req.method === "GET") {
-      json(res, 200, {
-        configured: ready, token: SESSION,
-        model: model ?? null, upstreamHost: upstream ? upstream.host : null,
-        estimators: Object.keys(suggestionSpecs),
-        limits: { timeoutMs, maxInputBytes: MAX_BODY },
-      });
+      json(res, 200, session());
       return;
     }
-    if (url.pathname === "/api/ai/advise") {
-      if (req.method !== "POST") { json(res, 405, { error: "method" }); return; }
-      if (req.headers["x-tuning-session"] !== SESSION) { json(res, 403, { error: "session" }); return; }
-      if (!ready || !upstream) { json(res, 503, { error: "upstream_not_configured" }); return; }
-      if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) {
-        json(res, 415, { error: "content_type" }); return;
+    if (["/api/ai/config", "/api/ai/test", "/api/ai/advise"].includes(url.pathname)) {
+      if (req.method !== "POST") { fail(res, 405, "method"); return; }
+      if (req.headers["x-tuning-session"] !== token) { fail(res, 403, "session"); return; }
+      if (!/^application\/json(?:\s*;|$)/i.test(String(req.headers["content-type"] ?? ""))) {
+        fail(res, 415, "content_type"); return;
       }
-      let payload;
-      try { payload = JSON.parse(await readBody(req)); } catch { json(res, 400, { error: "bad_body" }); return; }
-      const summaryText = typeof payload?.summaryText === "string" ? payload.summaryText : "";
-      if (!summaryText || Buffer.byteLength(summaryText) > 100000) { json(res, 400, { error: "bad_summary" }); return; }
-      if (payload.summarySha256 !== createHash("sha256").update(summaryText).digest("hex")) {
-        json(res, 409, { error: "summary_changed" }); return;
+      let text, payload;
+      try { text = await readBody(req); } catch { fail(res, 400, "bad_body"); return; }
+      // readBody 期间可能已保存新配置，旧令牌不能借慢请求穿过这道校验。
+      if (req.headers["x-tuning-session"] !== token) { fail(res, 403, "session"); return; }
+      if (res.destroyed) return;
+      try { payload = JSON.parse(text); } catch { fail(res, 400, "bad_body"); return; }
+      if (url.pathname === "/api/ai/config") {
+        if (inFlight) { fail(res, 409, "busy"); return; }
+        if (!fields(payload, ["baseUrl", "model"], ["apiKey"])) { fail(res, 400, "bad_config"); return; }
+        const nextUpstream = validateUpstream(payload.baseUrl);
+        if (!nextUpstream) { fail(res, 400, "bad_base_url"); return; }
+        const nextModel = asString(payload.model);
+        if (!nextModel || nextModel.length > 200 || /[\u0000-\u001f\u007f]/.test(payload.model)) {
+          fail(res, 400, "bad_model"); return;
+        }
+        if (Object.hasOwn(payload, "apiKey") && (typeof payload.apiKey !== "string" ||
+            payload.apiKey.length > 8192 || /[^\x20-\x7e]/.test(payload.apiKey))) {
+          fail(res, 400, "bad_key"); return;
+        }
+        const nextKey = Object.hasOwn(payload, "apiKey") ? asString(payload.apiKey) : apiKey;
+        if (nextUpstream.href !== upstream?.href || nextModel !== model || nextKey !== apiKey) {
+          upstream = nextUpstream; model = nextModel; apiKey = nextKey;
+          revision++; tested = false;
+        }
+        token = randomBytes(32).toString("hex");
+        json(res, 200, session());
+        return;
       }
-      let summary;
-      try { summary = JSON.parse(summaryText); } catch { json(res, 400, { error: "bad_summary" }); return; }
-      if (!validateAiSummary(summary)) { json(res, 400, { error: "bad_summary" }); return; }
-      if (inFlight) { json(res, 429, { error: "busy" }); return; }
-      if (seenHashes.has(payload.summarySha256)) { json(res, 409, { error: "summary_replayed" }); return; }
-      if (seenHashes.size >= MAX_SUMMARIES) { json(res, 429, { error: "summary_limit" }); return; }
-      const estimator = summary.estimator;
+      const isTest = url.pathname === "/api/ai/test";
+      if (!ready()) { fail(res, 503, "upstream_not_configured"); return; }
+      let summaryText, summary;
+      if (isTest) {
+        if (!fields(payload, [])) { fail(res, 400, "bad_test"); return; }
+      } else {
+        summaryText = typeof payload?.summaryText === "string" ? payload.summaryText : "";
+        if (!summaryText || Buffer.byteLength(summaryText) > 100000) { fail(res, 400, "bad_summary"); return; }
+        if (payload.summarySha256 !== createHash("sha256").update(summaryText).digest("hex")) {
+          fail(res, 409, "summary_changed"); return;
+        }
+        try { summary = JSON.parse(summaryText); } catch { fail(res, 400, "bad_summary"); return; }
+        if (!validateAiSummary(summary)) { fail(res, 400, "bad_summary"); return; }
+      }
+      if (inFlight) { fail(res, 429, "busy"); return; }
+      if (!isTest && seenHashes.has(payload.summarySha256)) { fail(res, 409, "summary_replayed"); return; }
+      if (!isTest && seenHashes.size >= MAX_SUMMARIES) { fail(res, 429, "summary_limit"); return; }
+      const estimator = summary?.estimator ?? "mahony";
       const { name, keys, ranges, example } = suggestionSpecs[estimator];
       const allowedKeys = keys.join("/");
       const bounds = keys.map(key => `${key}: ${ranges[key][0]}≤min≤max≤${ranges[key][1]}`).join("；");
       const controller = new AbortController();
+      let timedOut = false;
       const disconnect = () => { if (!res.writableEnded) controller.abort(); };
       res.once("close", disconnect);
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      seenHashes.add(payload.summarySha256); inFlight = true;
+      const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+      if (isTest) tested = false;
+      else seenHashes.add(payload.summarySha256);
+      inFlight = true;
       try {
         const endpoint = new URL(upstream.href.replace(/\/$/, "") + "/chat/completions");
         const upstreamResponse = await fetchImpl(endpoint, {
@@ -295,7 +389,10 @@ export function createTuningAiServer(options) {
             model,
             temperature: 0.2,
             max_tokens: maxTokens,
-            messages: [
+            messages: isTest ? [
+              { role: "system", content: "这是连接与 JSON 输出测试。只返回一个 JSON 对象，不要 Markdown 或解释。" },
+              { role: "user", content: '请只输出 {"ok":true}。' },
+            ] : [
               {
                 role: "system",
                 content: `你是 ${name} 姿态滤波调参顾问。只根据用户提供的实验摘要分析；不声称未实测的改善，不要求上传原始数据。` +
@@ -315,9 +412,13 @@ export function createTuningAiServer(options) {
             ],
           }),
         });
+        controller.signal.throwIfAborted();
         if (!upstreamResponse.ok) {
           controller.abort();
-          json(res, 502, { error: "upstream_http", status: upstreamResponse.status }); return;
+          const status = upstreamResponse.status;
+          const error = status === 401 ? "upstream_auth" : status === 403 ? "upstream_forbidden"
+            : status === 400 || status === 404 ? "upstream_model" : status === 429 ? "upstream_rate_limit" : "upstream_http";
+          fail(res, 502, error, true, status); return;
         }
         const chunks = [], reader = upstreamResponse.body?.getReader();
         let responseSize = 0;
@@ -333,29 +434,30 @@ export function createTuningAiServer(options) {
             chunks.push(Buffer.from(value));
           }
         } finally { reader.releaseLock(); }
+        controller.signal.throwIfAborted();
         const responseText = Buffer.concat(chunks).toString("utf8");
         let envelope;
-        try { envelope = JSON.parse(responseText); } catch { json(res, 502, { error: "upstream_json" }); return; }
-        const choice = envelope?.choices?.[0];
+        try { envelope = JSON.parse(responseText); } catch { fail(res, 502, "upstream_json", true); return; }
+        const choice = Array.isArray(envelope?.choices) ? envelope.choices[0] : null;
         const content = choice?.message?.content;
-        if (choice?.finish_reason === "length") {
-          json(res, 502, {
-            error: "upstream_truncated",
-            message: "上游在输出上限内未完成（推理模型可能耗尽 max_tokens）；请提高 TUNING_AI_MAX_TOKENS 后重启本机服务",
-          });
-          return;
+        if (choice?.finish_reason === "length") { fail(res, 502, "upstream_truncated", true); return; }
+        if (typeof content !== "string") { fail(res, 502, "upstream_shape", true); return; }
+        const result = { model, upstreamHost: upstream.host, revision, usage: usageOf(envelope.usage), forwarded: true };
+        if (isTest) {
+          let generated;
+          try { generated = JSON.parse(content); } catch { fail(res, 502, "upstream_json", true); return; }
+          if (!fields(generated, ["ok"]) || generated.ok !== true) { fail(res, 502, "upstream_shape", true); return; }
+          tested = true;
+          json(res, 200, { ok: true, ...result });
+        } else {
+          let suggestion;
+          try { suggestion = extractSuggestion(content, estimator, apiKey); }
+          catch { fail(res, 502, "suggestion_invalid", true); return; }
+          json(res, 200, { suggestion, ...result });
         }
-        if (typeof content !== "string") { json(res, 502, { error: "upstream_shape" }); return; }
-        let suggestion;
-        try { suggestion = extractSuggestion(content, estimator); }
-        catch (error) { json(res, 502, { error: "suggestion_invalid", message: error instanceof Error ? error.message : String(error) }); return; }
-        json(res, 200, {
-          suggestion, model, upstreamHost: upstream.host,
-          usage: envelope.usage && typeof envelope.usage === "object" ? envelope.usage : null,
-        });
       } catch (error) {
-        json(res, 502, { error: error?.message === "upstream_too_large" ? "upstream_too_large"
-          : error?.name === "AbortError" ? "timeout" : "upstream_unreachable" });
+        fail(res, 502, error?.message === "upstream_too_large" ? "upstream_too_large"
+          : timedOut ? "timeout" : controller.signal.aborted ? "cancelled" : "upstream_unreachable", true);
       } finally {
         clearTimeout(timer);
         res.off("close", disconnect); inFlight = false;
@@ -366,9 +468,9 @@ export function createTuningAiServer(options) {
       serveStatic(res, dist, url.pathname);
       return;
     }
-    json(res, 404, { error: "not_found" });
+    fail(res, 404, "not_found");
   });
-  return { server, session: SESSION, ready };
+  return { server, get session() { return token; }, get ready() { return ready(); } };
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);

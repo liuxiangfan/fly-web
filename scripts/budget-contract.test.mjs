@@ -107,9 +107,9 @@ test("字数统计口径：上限值必须写成「KB × 1024」，避免有人�
   for (const m of src.matchAll(/^\s{2}(\w+): (\d+) \* 1024,/gm)) {
     assert.ok(Number(m[2]) > 0, `${m[1]} 上限必须为正数`);
   }
-  assert.match(src, /total: 2304 \* 1024,/, "2026-12-06 所有者授权日志/AI 数据源扩展收尾：总量名义2300→2304 KiB，仍以1024为基数");
+  assert.match(src, /total: 2309 \* 1024,/, "2026-12-06 所有者授权 AI 设置/连接测试/报告复盘：总量名义2304→2309 KiB，仍以1024为基数");
   assert.match(src, /toolsUi: 24 \* 1024,/, "辅助工具按需分类上限必须为 24 KiB");
-  assert.match(src, /allJsGzip: 365 \* 1024,/, "2026-12-06 日志/AI 数据源扩展收尾经所有者授权全部 JS 名义362→365 KiB");
+  assert.match(src, /allJsGzip: 367 \* 1024,/, "2026-12-06 经所有者授权 AI 设置/连接测试/报告复盘：全部 JS 名义365→367 KiB");
   assert.match(src, /!\/tools-ui-\/\.test\(f\)/, "tools-ui 必须从首屏主包收集中排除");
 });
 

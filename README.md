@@ -49,11 +49,13 @@ npm run build
 npm run budget
 ```
 
-需要浏览器回归时，构建后运行 `npm run smoke`；驱动器会自己起停预览。它通过真实鼠标键盘覆盖软件替身串口／BLE、导出与导入、打印、深链控件往返和对比度。日常开发按改动选择定向浏览器检查，发布以对应提交的 CI 结果为准。
+需要浏览器回归时，构建后运行 `node scripts/ci-run-smoke.mjs --shard=both --runs=1`；驱动器会自己起停预览。它通过真实鼠标键盘覆盖软件替身串口／BLE、导出与导入、打印、深链控件往返和对比度。日常开发按改动选择定向浏览器检查，发布以对应提交的 CI 结果为准。
 
 ### 可选：启用 AI 顾问
 
-完成构建后，在 PowerShell 中配置自己的接口并启动本机代理：
+完成构建后，运行 `npm run tuning:serve`，打开 [http://127.0.0.1:8787/](http://127.0.0.1:8787/)。展开工作台中的“AI 设置”，填写 Base URL、API Key 和模型名称，保存后点击“测试连接”。支持 OpenAI 兼容 Chat Completions；测试会调用模型并可能产生用量，不发送实验数据。
+
+也可在 PowerShell 中预设配置后启动：
 
 ```powershell
 $env:TUNING_AI_BASE_URL = "https://your-provider.example/v1"
@@ -62,7 +64,7 @@ $env:TUNING_AI_KEY = "your-api-key"
 npm run tuning:serve
 ```
 
-打开 [http://127.0.0.1:8787/](http://127.0.0.1:8787/)，在工作台中连接本机 AI 服务。本机模型可使用回环 HTTP 地址并按服务要求省略 Key；公网上游需要 HTTPS。Key 仅由代理进程持有，不进入浏览器或报告。在线演示和普通 4173 预览提供本地复算功能；AI 功能通过上述本机入口使用。详细配置见 [AI 调参方案](docs/AI-TUNING-PLAN.md)。
+本机模型可使用回环 HTTP 地址并按服务要求省略 Key；公网上游需要 HTTPS。配置保留于代理进程，关闭服务即失效；网页填写的 Key 保存后清空输入框，不回读、不写浏览器长期存储或报告。Key 留空保留已有值，勾选清除才会移除。在线演示和普通 4173 预览提供本地复算功能；AI 功能通过上述本机入口使用。详细步骤见 [AI 调参改进文档](docs/AI-TUNING-IMPROVEMENT-PLAN.md)。
 
 ## 界面与用法
 

@@ -8,9 +8,10 @@ import { KALMAN_AI_TUNING_POLICY, candidateKey, effectiveBaselineValues, effecti
 import type { ExperimentConfig } from "../core/experiment-config";
 import { monotonicTimelineMs, parseImuCsv } from "../core/replay";
 import type { RecordedDataset, RecordedRunResult } from "../core/tuning-recorded";
-import { buildTuningReport, serializeTuningReport, validateTuningReport, type TuningReportAiRound } from "../core/tuning-report";
+import { buildTuningReport, serializeTuningReport, validateTuningReport, type TuningReportAiRound, type TuningReportRun } from "../core/tuning-report";
 import { buildAiTuningSummary, serializeAiSummary, validateAiSuggestion, type AiSuggestion } from "../core/ai-advisor";
 import { recordTuningData, unseenTuningData } from "../core/tuning-data-use";
+import { mountTuningConnection, type AiSession } from "./tuning-connection";
 
 interface TuningPanelOptions {
   baseConfig(): ExperimentConfig;
@@ -39,7 +40,7 @@ const gain = (value: number) => String(Number(value.toFixed(6)));
 const valuesText = (v: TuningValues) => v.gyroNoiseDps !== undefined ? `Q σ ${gain(v.gyroNoiseDps)}°/s / R σ ${gain(v.obsNoise)}（无量纲）`
   : v.alpha !== undefined ? `α ${gain(v.alpha)} s⁻¹` : v.beta !== undefined ? `β ${gain(v.beta)}` : `Kp ${gain(v.kp)} / Ki ${gain(v.ki)}`;
 const algorithmName = (id: TuningEstimator) => id === "kalman" ? "ESKF Q/R" : id === "comp" ? "互补滤波" : id === "madg" ? "Madgwick" : "Mahony";
-const angle = (n: number | null) => n === null ? "—" : `${n.toFixed(4)}°`;
+const angle = (n: number | null, rate = false) => n === null ? "—" : `${n.toFixed(4)}°${rate ? "/s" : ""}`;
 const pairsOf = (baseline: TuningRunRecord[], runs: TuningRunRecord[], config?: ExperimentConfig) => runs.flatMap(run => {
   const base = baseline.find(r => r.scenario === run.scenario && r.seed === run.seed);
   return base ? [{ scenario: run.scenario, seed: run.seed, baseline: { ...base.run, ...(config ? { config } : {}) },
@@ -82,9 +83,8 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
   let applied = false, holdoutUsed = false, validationStale = false, tracked = false, finishedAi = false;
   let searchLog: Log | null = null, holdoutLog: Log | null = null;
   let aiRequest: AbortController | null = null;
-  type Session = { token: string; model: string; upstreamHost: string };
-  let prepared: (Session & { summary: string }) | null = null;
-  let requestsUsed = 0;
+  let prepared: (AiSession & { summary: string }) | null = null;
+  let requestsUsed = 0, verifyAttempted = false;
   let rounds: TuningReportAiRound[] = [];
   const setStatus = (text: string): void => { if (!disposed) status.textContent = text; };
   const candidatesUsed = (): number => rounds.reduce((sum, round) => sum + round.candidateCount, 0);
@@ -97,6 +97,7 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
     : validHoldout()?.ids ?? [];
   const verificationReason = (): string => {
     if (!result?.locked || task?.evaluation !== "physical" || holdoutUsed || applied) return "";
+    if (!worker) return "本轮复算已中断，请重新运行本地对照，开启新任务。";
     if (!tracked || !navigator.locks) return "无法记录数据用途，本轮只能探索。";
     const ids = holdoutIds();
     if (recorded() && duplicateLogs()) return "选参与验证的 IMU 输入相同，请换一份独立采集的日志。";
@@ -108,18 +109,26 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
   const refresh = (): void => {
     if (disposed) return;
     const stale = Boolean(task && options.stale());
-    run.disabled = Boolean(job) || (recorded() && (!searchLog || mode() === "static" && !stationary.checked));
+    run.disabled = Boolean(job || connection.busy()) || (recorded() && (!searchLog || mode() === "static" && !stationary.checked));
     run.textContent = result ? "重新运行本地对照" : "运行本地对照";
     cancel.hidden = !job && !aiRequest;
     verify.hidden = !result?.locked || task?.evaluation !== "physical" || holdoutUsed || stale || Boolean(verificationReason());
-    verify.disabled = Boolean(job || aiRequest);
+    verify.disabled = Boolean(job || aiRequest || connection.busy());
     apply.hidden = !canApply();
-    apply.disabled = Boolean(job || aiRequest);
+    apply.disabled = Boolean(job || aiRequest || connection.busy());
     exportReport.disabled = !result || Boolean(job);
     aiSection.hidden = !result || holdoutUsed || applied || stale;
     ask.hidden = finishedAi || requestsUsed >= ROUNDS || Boolean(prepared) || Boolean(aiResult.querySelector(".tuning-ai-card:not([data-computed])"));
-    ask.disabled = Boolean(job || aiRequest);
+    ask.disabled = send.disabled = Boolean(job || aiRequest || connection.busy() || connection.dirty());
+    connection.refresh();
   };
+  const connection = mountTuningConnection({ signal: lifetime.signal, locked: () => Boolean(job || aiRequest), refresh,
+    changed: () => {
+      prepared = null; confirm.classList.add("hidden");
+      if (aiResult.querySelector(".tuning-ai-card:not([data-computed])")) aiResult.replaceChildren();
+      if (result) aiStatus.textContent = `连接配置已变化；本地结果保留，剩余 ${ROUNDS - requestsUsed} 次建议请求。`;
+    },
+  });
   const clearAi = (): void => {
     aiRequest?.abort(); aiRequest = null; prepared = null;
     confirm.classList.add("hidden"); aiResult.replaceChildren();
@@ -130,7 +139,7 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
     job?.controller.abort(); job = null; releaseWorker();
     clearAi(); aiStatus.textContent = "";
     task = null; result = null; applied = holdoutUsed = validationStale = tracked = finishedAi = false;
-    requestsUsed = 0; rounds = [];
+    requestsUsed = 0; rounds = []; verifyAttempted = false;
     title.textContent = "尚无结果";
     const empty = document.createElement("div");
     empty.className = "tuning-empty";
@@ -272,7 +281,7 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
     };
     return [range(metrics.map(m => m?.convergedAt), "未达到"), range(metrics.map(m => m?.steadyErrorStdDeg), "无样本")];
   }
-  function kalmanReadings(runs: TuningRunRecord[]): string[] {
+  function kalmanReadings(runs: TuningRunRecord[], simulation: boolean): string[] {
     const metrics = runs.map(r => r.run.metrics.find(m => m.id === "kalman")).filter(m => m !== undefined);
     const mean = (value: "steadyNisAccelMean" | "steadyNisMagMean" | "steadyNeesAttMean" | "steadyNeesBiasMean",
       count: "steadyNisAccelCount" | "steadyNisMagCount" | "steadyNeesAttCount" | "steadyNeesBiasCount"): string => {
@@ -291,17 +300,17 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
         ? String(counts.reduce<number>((sum, n) => sum + n!, 0)) : "—";
     };
     return [mean("steadyNisAccelMean", "steadyNisAccelCount"), mean("steadyNisMagMean", "steadyNisMagCount"),
-      mean("steadyNeesAttMean", "steadyNeesAttCount"), ...(task?.source === "simulation" ? [mean("steadyNeesBiasMean", "steadyNeesBiasCount")] : []),
+      mean("steadyNeesAttMean", "steadyNeesAttCount"), ...(simulation ? [mean("steadyNeesBiasMean", "steadyNeesBiasCount")] : []),
       `${total("nisAccelRejectedCount")} / ${total("nisMagRejectedCount")}`,
       `${total("numericalFaults")} / ${total("covarianceResets")}`];
   }
-  function explainKalman(base: TuningRunRecord[], runs: TuningRunRecord[], phase: string): void {
-    const check = assessKalmanCandidate(pairsOf(base, runs, task?.baseConfig));
+  function explainKalman(host: HTMLElement, task: TuningTask, base: TuningRunRecord[], runs: TuningRunRecord[], phase: string, prefix: string): void {
+    const check = assessKalmanCandidate(pairsOf(base, runs, task.baseConfig));
     const difference = check.baselineRmse === null || check.candidateRmse === null ? null : check.baselineRmse - check.candidateRmse;
     const verdict = (passed: boolean) => check.evidenceProblem ? "证据不足" : passed ? "通过" : "未通过";
     const peak = check.worstPeak, scenario = check.worstScenario;
     const details = document.createElement("details"), summary = document.createElement("summary");
-    details.id = "tuning-explanation"; details.open = true;
+    details.id = `${prefix}-explanation`; details.open = true;
     summary.textContent = `${phase}验收依据`; details.append(summary);
     drawTable(details, ["检查", "实测", "要求", "结论"], [
       ["完整窗口与数值健康", check.evidenceProblem ?? "完整、已检查且零故障", "完整且有有效诊断样本", verdict(!check.evidenceProblem)],
@@ -309,96 +318,123 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
       ["最接近退化上限的工况", scenario ? `${scenario.scenario}：Δ ${angle(scenario.deltaDeg)}` : "—", scenario ? `≤ ${angle(scenario.limitDeg)}` : "—", verdict(Boolean(scenario && scenario.deltaDeg <= scenario.limitDeg + 1e-12))],
       ["最接近峰值退化上限的试次", peak ? `${peak.scenario} · ${peak.seed}：Δ ${angle(peak.deltaDeg)}` : "—", peak ? `≤ ${angle(peak.limitDeg)}` : "—", verdict(Boolean(peak && peak.deltaDeg <= peak.limitDeg + 1e-12))],
       ["入带试次（基线 → 候选）", `${check.baselineConverged} → ${check.candidateConverged}；丢失 ${check.convergenceLost}`, "基线已入带的试次不能丢失", verdict(check.convergenceLost === 0)],
-    ], "tuning-criteria-table");
+    ], `${prefix}-criteria-table`);
     note(details, "Δ = 候选 − 基线，负值表示改善；先在每个工况内平均，再对工况等权。NIS/NEES 数值大小不决定是否通过。留出未通过时保留基线，不改试第二名。");
     if (!check.evidenceProblem && check.candidateConverged < runs.length) note(details, `候选有 ${runs.length - check.candidateConverged}/${runs.length} 个试次未入带。通过只代表相对基线满足固定规则，不代表已达到绝对精度要求。`);
-    resultHost.append(details);
+    host.append(details);
   }
   function render(): void {
     if (!result || !task) return;
+    const { locked, acceptance, evaluation } = result;
+    title.textContent = applied ? "参数已应用" : validationStale ? "验证已过期" : options.stale() ? "结果已过期" : acceptance ? acceptance.kind === "locked" ? "留出通过" : "留出未通过" : evaluation === "diagnostic" ? "行为诊断完成" : locked ? "找到选参候选" : "保留基线";
+    resultHost.replaceChildren();
+    note(resultHost, [validationStale ? "历史验证，不可应用" : acceptance ? (acceptance.kind === "locked" ? "留出通过" : "留出未通过，保留基线")
+      : evaluation === "physical" ? locked ? "仅选参，尚未验收" : "未锁定候选，不应用参数" : "只作诊断，不应用参数",
+      verificationReason(),
+    ].filter(Boolean).join(" · "), "tuning-verdict");
+    renderResults(resultHost, task, result, "tuning");
+  }
+  function renderResults(host: HTMLElement, task: TuningTask, result: TuningDone, prefix: string): void {
     const { baseline, search, locked, evaluation, acceptance, holdout } = result;
-    const selected = task.estimator;
+    const selected = task.estimator, isStatic = evaluation === "static";
+    const originText = (origin: TuningDone["search"][number]["candidate"]["origin"]) =>
+      ({ grid: "本地网格", refine: "局部细化", user: "用户候选", ai: "AI · 已复算" })[origin];
+    const metric = isStatic ? "静止漂移 RMS" : "稳态 RMSE";
+    const extremes = isStatic ? "最大漂移角（°） / 最大帧间角速率（°/s）" : "P95 / 峰值（°）";
     const comparison = (base: TuningRunRecord[], runs: TuningRunRecord[]) =>
-      pairsOf(base, runs, task!.baseConfig).map(pair => pairDelta(pair, evaluation, selected));
+      pairsOf(base, runs, task.baseConfig).map(pair => pairDelta(pair, evaluation, selected));
     const ranked = search.map(item => ({ item, pairs: comparison(baseline, item.runs) }))
       .map(row => ({ ...row, mean: meanPairDelta(row.pairs) })).sort((a, b) => (a.mean ?? Infinity) - (b.mean ?? Infinity));
     const best = search.find(item => locked && candidateKey(item.candidate.effective) === candidateKey(locked)) ?? ranked[0]?.item;
-    const selection = evaluation === "diagnostic" ? "行为诊断完成" : locked ? "找到选参候选" : "保留基线";
-    title.textContent = applied ? "参数已应用" : validationStale ? "验证已过期" : options.stale() ? "结果已过期" : acceptance ? acceptance.kind === "locked" ? "留出通过" : "留出未通过" : selection;
-    resultHost.replaceChildren();
-    const metric = evaluation === "static" ? "静止漂移 RMS" : "稳态 RMSE";
+    note(host, `基线 ${baseline[0] ? valuesText(baseline[0].values) : "未记录"} · 锁定 ${locked ? valuesText(locked) : "无"}`);
     if (best && evaluation !== "diagnostic") {
       const pairs = comparison(baseline, best.runs);
       const average = (key: "baseline" | "candidate") => meanPairDelta(pairs.map(p => ({ ...p, delta: p[key]?.steadyRmse ?? null })));
       const line = document.createElement("strong"); line.className = "tuning-comparison";
       line.textContent = `选参集 ${metric}：${angle(average("baseline"))} → ${angle(average("candidate"))}（Δ ${angle(meanPairDelta(pairs))}）`;
-      resultHost.append(line);
-      if (!locked) note(resultHost, `对照值 ${valuesText(best.candidate.effective)}；这是平均误差最低的候选，尚未通过推荐条件。`);
+      host.append(line);
+      if (!locked) note(host, `对照值 ${valuesText(best.candidate.effective)}；` + (meanPairDelta(pairs) === null ? "证据不足，无法比较。" : "这是平均误差最低的候选，尚未通过推荐条件。"));
     }
-    note(resultHost, [locked ? `候选 ${valuesText(locked)}` : selection,
-      validationStale ? "历史验证，不可应用" : acceptance ? (acceptance.kind === "locked" ? "留出通过" : "留出未通过，保留基线")
-        : evaluation === "physical" ? locked ? "仅选参，尚未验收" : "未锁定候选，不应用参数" : "只作诊断，不应用参数",
-      verificationReason(),
-    ].filter(Boolean).join(" · "), "tuning-verdict");
-    if (selected === "comp") {
-      drawTable(resultHost, ["选参对照", "入带起点（s）", "稳态波动 σ（°）"], [
+    if (selected === "comp" && evaluation === "physical") {
+      drawTable(host, ["选参对照", "入带起点（s）", "稳态波动 σ（°）"], [
         ["基线", ...compReadings(baseline)],
         ...(best ? [[valuesText(best.candidate.effective), ...compReadings(best.runs)]] : []),
-      ], "tuning-comp-readings");
-      note(resultHost, "各试次范围；入带起点为误差≤2°且持续1秒的起点。σ为同一稳态窗口误差角的标准差，不是角速率。排序仍用稳态 RMSE。α 增大可能更快纠偏，也可能放大观测噪声。");
+      ], `${prefix}-comp-readings`);
+      note(host, "各试次范围；入带起点为误差≤2°且持续1秒的起点。σ为同一稳态窗口误差角的标准差，不是角速率。排序仍用稳态 RMSE。α 增大可能更快纠偏，也可能放大观测噪声。");
     }
     if (selected === "kalman") {
       const key = locked ? candidateKey(locked) : null;
-      note(resultHost, acceptance?.reason ?? result.selection.reason, "tuning-kalman-reason");
+      note(host, acceptance?.reason ?? result.selection.reason, `${prefix}-kalman-reason`);
       if (evaluation === "physical") {
-        if (holdout.length && locked) explainKalman(holdout.filter(r => candidateKey(r.values) !== key), holdout.filter(r => candidateKey(r.values) === key), "独立留出");
-        else if (best) explainKalman(baseline, best.runs, "选参对照");
+        if (holdout.length && locked) explainKalman(host, task, holdout.filter(r => candidateKey(r.values) !== key), holdout.filter(r => candidateKey(r.values) === key), "独立留出", prefix);
+        else if (best) explainKalman(host, task, baseline, best.runs, "选参对照", prefix);
       }
-      drawTable(resultHost, ["一致性诊断", "NIS 加计", "NIS 磁", "NEES 姿态", ...(task.source === "simulation" ? ["NEES 零偏"] : []), "拒绝 加/磁", "故障/重置"], [
-        ["选参 · 基线", ...kalmanReadings(baseline)],
-        ...(best ? [["选参 · 候选", ...kalmanReadings(best.runs)]] : []),
+      const readings = (runs: TuningRunRecord[]) => kalmanReadings(runs, task.source === "simulation");
+      drawTable(host, ["一致性诊断", "NIS 加计", "NIS 磁", "NEES 姿态", ...(task.source === "simulation" ? ["NEES 零偏"] : []), "拒绝 加/磁", "故障/重置"], [
+        ["选参 · 基线", ...readings(baseline)],
+        ...(best ? [["选参 · 候选", ...readings(best.runs)]] : []),
         ...(holdout.length ? [
-          ["留出 · 基线", ...kalmanReadings(holdout.filter(r => candidateKey(r.values) !== key))],
-          ["留出 · 候选", ...kalmanReadings(holdout.filter(r => candidateKey(r.values) === key))],
+          ["留出 · 基线", ...readings(holdout.filter(r => candidateKey(r.values) !== key))],
+          ["留出 · 候选", ...readings(holdout.filter(r => candidateKey(r.values) === key))],
         ] : []),
-      ], "tuning-kalman-readings");
-      note(resultHost, "稳态 NIS/NEES 仅诊断，不参与数值排序或卡方验收；各自附有效样本数 n，无样本显示 —。拒绝和故障/异常恢复重置为全程计数。" +
-        (task.source === "simulation" ? "姿态/零偏 NEES 为两个边缘块。" : "日志无零偏真值，不报告零偏 NEES；姿态 NEES 需要外部姿态参考。"), "tuning-kalman-diagnostic-note");
-    } else note(resultHost, acceptance?.reason ?? result.selection.reason, "tuning-reason");
+      ], `${prefix}-kalman-readings`);
+      note(host, "稳态 NIS/NEES 仅诊断，不参与数值排序或卡方验收；各自附有效样本数 n，无样本显示 —。拒绝和故障/异常恢复重置为全程计数。" +
+        (task.source === "simulation" ? "姿态/零偏 NEES 为两个边缘块。" : "日志无零偏真值，不报告零偏 NEES；姿态 NEES 需要外部姿态参考。"), `${prefix}-kalman-diagnostic-note`);
+    } else {
+      note(host, acceptance?.reason ?? result.selection.reason, `${prefix}-reason`);
+      if (evaluation !== "diagnostic") note(host, `当前准则：${metric}先在工况内平均，再对工况等权；平均误差下降须超过最小改善量 ${angle(task.minImprovementDeg)} 才算严格改善。` +
+        (task.maxErrorDeg === undefined ? "未设硬峰值上限；通过不代表全指标改善。" : `候选${isStatic ? "最大帧间角速率" : "峰值"}还须 ≤ ${angle(task.maxErrorDeg, isStatic)}。`) +
+        "逐配对 Δ = 候选 − 基线，正值退化、负值改善；缺指标为证据不足，不补零。", `${prefix}-criteria`);
+    }
+    const worstDelta = (pairs: ReturnType<typeof comparison>, key: "p95" | "max") =>
+      pairs.length && pairs.every(p => p.delta !== null && p.baseline && p.candidate)
+        ? angle(Math.max(...pairs.map(p => p.candidate![key] - p.baseline![key])), isStatic && key === "max") : "证据不足";
     if (holdout.length && locked) {
       const key = candidateKey(locked);
       const pairs = comparison(holdout.filter(r => candidateKey(r.values) !== key), holdout.filter(r => candidateKey(r.values) === key));
-      drawTable(resultHost, ["独立验证", "基线", "候选", "Δ"], pairs.map(p => [
+      drawTable(host, ["独立验证", `基线 ${metric}（°）`, `候选 ${metric}（°）`, "Δ（°）"], pairs.map(p => [
         p.seed < 0 ? p.scenario : `${p.scenario} · ${p.seed}`, angle(p.baseline?.steadyRmse ?? null),
         angle(p.candidate?.steadyRmse ?? null), angle(p.delta),
-      ]), "tuning-holdout-table");
+      ]), `${prefix}-holdout-table`);
+      if (selected !== "kalman") note(host, `留出逐配对最差 Δ：${extremes} = ${worstDelta(pairs, "p95")} / ${worstDelta(pairs, "max")}`);
     }
     if (evaluation === "diagnostic") {
+      note(host, "行为诊断没有物理真值，不判定精度改善，也不开放应用。");
       const rows = search.map(item => item.runs[0]).filter(Boolean);
-      drawTable(resultHost, ["参数", "加计夹角 RMS", "加计采用 / 拒绝", "磁采用 / 拒绝"], [...baseline, ...rows].map((r, i) => {
+      drawTable(host, ["参数", "来源", "加计夹角 RMS（°）", "加计采用 / 拒绝", "磁采用 / 拒绝"], [...baseline, ...rows].map((r, i) => {
         const b = (r.run as RecordedRunResult).recordedStats?.behavior;
-        return [i === 0 ? `基线 ${valuesText(r.values)}` : valuesText(r.values), angle(b?.accelAlignRmsDeg ?? null),
+        return [i < baseline.length ? `基线 ${valuesText(r.values)}` : valuesText(r.values), i < baseline.length ? "基线" : originText(search[i - baseline.length].candidate.origin), angle(b?.accelAlignRmsDeg ?? null),
           b ? `${b.accel.applied} / ${b.accel.rejected}` : "—", b ? `${b.mag.applied} / ${b.mag.rejected}` : "—"];
-      }), "tuning-table");
+      }), `${prefix}-table`);
     } else {
       const details = document.createElement("details"), caption = document.createElement("summary");
       caption.textContent = `候选与指标（${search.length} 组）`; details.append(caption);
-      drawTable(details, ["候选", "来源", "平均 Δ", "最差 Δ", "P95 / 峰值", ...(selected === "kalman" ? ["验收判断"] : []), ...(selected === "comp" ? ["入带起点（s）", "稳态波动 σ（°）"] : [])], ranked.map(({ item, mean, pairs }) => {
-        const valid = pairs.length > 0 && pairs.every(p => p.candidate && p.delta !== null);
-        const judged = selected === "kalman" ? selectLockedCandidate([{ values: item.candidate.effective, pairs: pairsOf(baseline, item.runs, task!.baseConfig) }], task!.minImprovementDeg, task!.maxErrorDeg, evaluation, selected) : null;
-        return [valuesText(item.candidate.effective), item.candidate.origin === "ai" ? "AI · 已复算" : "本地网格", angle(mean), angle(valid ? Math.max(...pairs.map(p => p.delta!)) : null),
-          valid ? `${angle(Math.max(...pairs.map(p => p.candidate!.p95)))} / ${angle(Math.max(...pairs.map(p => p.candidate!.max)))}${evaluation === "static" ? "/s" : ""}` : "—",
-          ...(judged ? [judged.kind === "locked" ? "满足选参条件" : judged.reason] : []),
-          ...(selected === "comp" ? compReadings(item.runs) : [])];
-      }), "tuning-table");
-      resultHost.append(details);
+      drawTable(details, ["候选", "来源", `平均 Δ ${metric}（°）`, "最差 Δ（°）", extremes, ...(selected === "kalman" ? ["验收判断"] : ["逐配对最差 Δ：" + extremes]), ...(selected === "comp" && !isStatic ? ["入带起点（s）", "稳态波动 σ（°）"] : [])], ranked.map(({ item, mean, pairs }) => {
+        const valid = pairs.length > 0 && pairs.every(p => p.baseline && p.candidate && p.delta !== null);
+        const judged = selected === "kalman" ? selectLockedCandidate([{ values: item.candidate.effective, pairs: pairsOf(baseline, item.runs, task.baseConfig) }], task.minImprovementDeg, task.maxErrorDeg, evaluation, selected) : null;
+        return [valuesText(item.candidate.effective), originText(item.candidate.origin), angle(mean), angle(valid ? Math.max(...pairs.map(p => p.delta!)) : null),
+          valid ? `${angle(Math.max(...pairs.map(p => p.candidate!.p95)))} / ${angle(Math.max(...pairs.map(p => p.candidate!.max)), isStatic)}` : "证据不足",
+          ...(judged ? [judged.kind === "locked" ? "满足选参条件" : judged.reason] : [`${worstDelta(pairs, "p95")} / ${worstDelta(pairs, "max")}`]),
+          ...(selected === "comp" && !isStatic ? compReadings(item.runs) : [])];
+      }), `${prefix}-table`);
+      host.append(details);
     }
   }
+  function recoveryText(): string {
+    return (result ? "已完成的本地结果保留。" : "尚无已完成的本地结果，请重新运行本地对照。") +
+      (requestsUsed ? `本任务 AI 已记账 ${requestsUsed} 次尝试，可能已转发；未知用量不退还。` : "本任务 AI 摘要未发送。") +
+      `剩余 ${ROUNDS - requestsUsed} 次建议请求。` +
+      (holdoutUsed ? "留出已登记使用，取消或失败也不得重用；更换独立日志或种子后，须重新本地对照开启新任务。"
+        : (verifyAttempted ? "留出登记未确认；已用数据不可重用，请检查用途状态。" : "留出尚未登记使用。") + (result && !worker ? "本轮复算已中断，请重新运行本地对照，开启新任务。"
+          : result ? "可按剩余预算再次请求 AI，或验证当前候选（须满足独立数据条件）。" : ""));
+  }
   function cancelWork(): void {
-    if (job?.kind === "ai" || aiRequest) finishedAi = true;
-    job?.controller.abort(); job = null; releaseWorker();
+    if (job && result) finishedAi = true;
+    // 网络取消不终止保存累计选参证据的生产 Worker。
+    if (job || !aiRequest) releaseWorker();
+    job?.controller.abort(); job = null;
     clearAi(); aiStatus.textContent = "";
-    setStatus("已取消。已完成的本地对照保留。"); refresh();
+    setStatus(`已取消。${recoveryText()}`); refresh();
   }
   function currentReport() {
     if (!result || !task) throw new Error("尚无调参结果");
@@ -421,11 +457,12 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
     const error = (message: string): void => {
       if (job !== current) return;
       releaseWorker(); job = null;
-      if (kind === "ai") finishedAi = true;
-      setStatus(`调参失败：${message}。已完成的对照保留。`);
+      if (result) finishedAi = true;
+      setStatus(`调参失败：${message}。${recoveryText()}`);
       render(); refresh();
     };
     if (kind !== "ai") {
+      if (kind === "verify") verifyAttempted = true;
       const ids = kind === "verify" ? holdoutIds() : frozen.simulation ? frozen.simulation.searchSeeds.map(seedId) : searchLog!.ids;
       const recordedUse = await recordTuningData(ids, kind === "verify", current.controller.signal);
       if (job !== current) return;
@@ -441,7 +478,7 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
       currentWorker.onerror = () => {
         if (worker !== currentWorker) return;
         if (job === current) error("Worker 执行失败");
-        else { releaseWorker(); finishedAi = true; refresh(); }
+        else { releaseWorker(); finishedAi = true; setStatus(`Worker 执行失败。${recoveryText()}`); refresh(); }
       };
       currentWorker.onmessage = ({ data: message }: MessageEvent<TuningResponse>) => {
         if (worker !== currentWorker || job !== current || id !== message.jobId) return;
@@ -507,7 +544,7 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
       if (!value.ok || seen.has(candidateKey(value.value))) continue;
       seen.add(candidateKey(value.value)); values.push(value.value);
     }
-    if (!values.length) { finishedAi = true; aiStatus.textContent = "AI 未给出新的有效候选，可以继续验证当前候选。"; return; }
+    if (!values.length) { aiStatus.textContent = `AI 未给出新的有效候选；剩余 ${ROUNDS - requestsUsed} 次建议请求，也可验证当前候选。`; return; }
     const card = document.createElement("div"); card.className = "tuning-ai-card";
     note(card, `第 ${requestsUsed}/${ROUNDS} 轮 · ${model} · 待验证假设`);
     if (suggestion.observations[0]) note(card, suggestion.observations[0]);
@@ -537,14 +574,13 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
     aiStatus.textContent = "AI 建议已返回。选择候选后，用本地数据复算。";
   }
   on(ask, "click", async () => {
-    if (!task || !result || job || aiRequest || prepared || holdoutUsed || finishedAi || requestsUsed >= ROUNDS || options.stale()) return;
+    if (!task || !result || job || aiRequest || connection.busy() || connection.dirty() || prepared || holdoutUsed || finishedAi || requestsUsed >= ROUNDS || options.stale()) return;
     const controller = new AbortController(); aiRequest = controller;
     aiStatus.textContent = "正在连接本机 AI…"; refresh();
     try {
-      const response = await fetch("/api/ai/session", { cache: "no-store", signal: controller.signal });
-      if (!response.ok) throw new Error("请用本机 AI 入口 http://127.0.0.1:8787/ 打开工作台");
-      const { configured, token, model, upstreamHost, estimators } = await response.json();
-      if (!configured || !token) throw new Error("本机服务未配置 AI");
+      const session = await connection.readSession(controller.signal);
+      const { configured, model, upstreamHost, estimators } = session;
+      if (!configured) throw new Error("请展开 AI 设置，填写并保存服务地址与模型");
       if (aiRequest !== controller || !task || !result || options.stale()) return;
       if (task.estimator !== "mahony" && !(Array.isArray(estimators) && estimators.includes(task.estimator))) {
         throw new Error(`本机代理未声明 ${algorithmName(task.estimator)} 能力，需重启 npm run tuning:serve；尚未向模型发送摘要`);
@@ -553,7 +589,7 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
         index: requestsUsed + 1, total: ROUNDS, requestsUsed, requestLimit: ROUNDS,
         candidatesUsed: candidatesUsed(), candidateLimit: ROUNDS * PER_ROUND,
       }));
-      prepared = { summary, token, model, upstreamHost };
+      prepared = { ...session, summary };
       get("ai-confirm-text").textContent = `发送 ${algorithmName(task.estimator)} 选参摘要到 ${model} @ ${upstreamHost}（${new TextEncoder().encode(summary).length} 字节，不含原始帧或留出数据）。`;
       confirm.classList.remove("hidden"); aiStatus.textContent = "已准备发送摘要。"; send.focus();
     } catch (error) {
@@ -564,29 +600,28 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
     clearAi(); aiStatus.textContent = "未发送；可继续本地验证。"; refresh(); ask.focus();
   });
   on(send, "click", async () => {
-    if (!task || !prepared || job || aiRequest || !result || holdoutUsed || finishedAi || requestsUsed >= ROUNDS || options.stale()) return;
-    const { summary, token, model, upstreamHost } = prepared;
-    prepared = null; confirm.classList.add("hidden"); requestsUsed++;
+    if (!task || !prepared || job || aiRequest || connection.busy() || connection.dirty() || !result || holdoutUsed || finishedAi || requestsUsed >= ROUNDS || options.stale()) return;
+    const { summary, token, model, upstreamHost, revision } = prepared;
+    prepared = null; confirm.classList.add("hidden");
     const controller = new AbortController(); aiRequest = controller; refresh();
-    aiStatus.textContent = `等待本机 AI（${requestsUsed}/${ROUNDS}）…`;
+    aiStatus.textContent = `等待本机 AI（${requestsUsed + 1}/${ROUNDS}）…`;
     try {
       const digest = await hash(summary);
       if (aiRequest !== controller || options.stale()) return;
+      requestsUsed++; // 从尝试转发开始记账；超时或取消不退还未知的上游用量。
       const response = await fetch("/api/ai/advise", { method: "POST", signal: controller.signal,
         headers: { "content-type": "application/json", "x-tuning-session": token },
         body: JSON.stringify({ summaryText: summary, summarySha256: digest }),
       });
       const payload = await response.json();
       if (aiRequest !== controller || !task || options.stale()) return;
-      if (response.status === 403 && payload.error === "session") {
-        requestsUsed--; // 代理在转发前拒绝，未消耗上游请求。
-        aiStatus.textContent = "本机 AI 会话已变更，未发送到模型。请重新确认。";
-        return;
-      }
-      if (!response.ok || payload.model !== model || payload.upstreamHost !== upstreamHost) throw new Error(payload.message ?? "本机 AI 未返回有效建议");
+      if (!response.ok && payload.forwarded === false) requestsUsed--;
+      if (!response.ok) throw new Error(payload.message ?? "本机 AI 未返回有效建议");
+      if (payload.model !== model || payload.upstreamHost !== upstreamHost || payload.revision !== revision) throw new Error("服务配置已变化，旧响应未采用");
       showSuggestion(validateAiSuggestion(payload.suggestion, task.estimator), model);
     } catch (error) {
-      if (aiRequest === controller) { finishedAi = true; aiStatus.textContent = `AI 搜索已停止：${errorText(error)}。本地结果保留。`; }
+      if (aiRequest === controller) aiStatus.textContent = `AI 请求失败：${errorText(error)}。本地结果保留。` +
+        (requestsUsed < ROUNDS ? `可在 AI 设置修正后重试（剩余 ${ROUNDS - requestsUsed} 次）。` : "本轮请求已用完，可继续验证当前候选。");
     } finally { if (aiRequest === controller) { aiRequest = null; refresh(); } }
   });
   on(exportReport, "click", () => {
@@ -606,8 +641,21 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
     try {
       const report = validateTuningReport(JSON.parse(await file.text()));
       if (disposed) return;
-      get("tuning-report-view")?.remove();
-      note(resultHost, `只读调参报告 · ${algorithmName(report.task.estimator)} · ${report.buildId} · 选参 ${report.search.length} 组 · 以下为报告内历史结论，不决定当前应用资格：${report.selection.reason}。${report.acceptance?.reason ?? "未验证"}。${report.aiSearch ? ` 多轮：请求 ${report.aiSearch.requestsUsed}/${report.aiSearch.requestLimit}，候选 ${report.aiSearch.candidatesUsed}。` : ""}`, "tuning-report-view");
+      const history = get("tuning-history");
+      history.replaceChildren(); history.hidden = false;
+      note(history, `只读调参报告 · ${algorithmName(report.task.estimator)} · ${report.task.source} / ${report.task.evaluation} · ${report.buildId} · ${report.createdAtIso} · 报告内历史结论，不决定当前应用资格：${report.selection.reason}。${report.acceptance?.reason ?? "未验证"}。`, "tuning-report-view");
+      const close = document.createElement("button"); close.type = "button"; close.className = "btn";
+      close.id = "tuning-history-close"; close.textContent = "关闭历史报告";
+      close.addEventListener("click", () => { history.replaceChildren(); history.hidden = true; button("btn-tuning-import").focus(); });
+      history.append(close);
+      // 紧凑报告只提供展示/评分所需字段，不恢复运行轨迹或当前任务。
+      const records = (runs: TuningReportRun[]): TuningRunRecord[] => runs.map(run => ({ ...run, run: run as unknown as TuningRunRecord["run"] }));
+      renderResults(history, report.task, { ...report, evaluation: report.task.evaluation,
+        baseline: records(report.baseline), search: report.search.map(item => ({ ...item, runs: records(item.runs) })), holdout: records(report.holdout),
+      }, "tuning-history");
+      note(history, report.aiSearch ? `AI 请求 ${report.aiSearch.requestsUsed}/${report.aiSearch.requestLimit} · 候选 ${report.aiSearch.candidatesUsed}/${report.aiSearch.candidateLimit}；` +
+        report.aiSearch.rounds.map(round => `第 ${round.index} 轮 ${round.model ?? "模型未记录"}：${round.candidateCount} 个候选`).join("；") : "AI 轮次与模型：未记录。");
+      note(history, "AI 假设摘要、用户应用决定：未记录。");
       get("tuning-report-view").scrollIntoView({ block: "nearest" }); setStatus("只读报告已载入；未修改当前解算。");
     } catch (error) { setStatus(`报告导入失败：${errorText(error)}`); }
   });

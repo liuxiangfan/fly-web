@@ -49,11 +49,13 @@ npm run build
 npm run budget
 ```
 
-For browser regression, build first and run `npm run smoke`; the driver starts and stops its own preview. It uses real mouse and keyboard input to cover software serial/BLE stand-ins, export/import, printing, deep-link control round trips and contrast. During development, choose targeted browser checks for the changes made; release acceptance uses CI results for the corresponding commit.
+For browser regression, build first and run `node scripts/ci-run-smoke.mjs --shard=both --runs=1`; the driver starts and stops its own preview. It uses real mouse and keyboard input to cover software serial/BLE stand-ins, export/import, printing, deep-link control round trips and contrast. During development, choose targeted browser checks for the changes made; release acceptance uses CI results for the corresponding commit.
 
 ### Optional: enable the AI adviser
 
-After building, configure your endpoint in PowerShell and start the local proxy:
+After building, run `npm run tuning:serve` and open [http://127.0.0.1:8787/](http://127.0.0.1:8787/). Expand “AI settings” in the workbench, enter the Base URL, API key and model name, save, then test the connection. The proxy supports OpenAI-compatible Chat Completions. Testing calls the model and may incur usage; it sends no experiment data.
+
+You can also preset the configuration in PowerShell before starting:
 
 ```powershell
 $env:TUNING_AI_BASE_URL = "https://your-provider.example/v1"
@@ -62,7 +64,7 @@ $env:TUNING_AI_KEY = "your-api-key"
 npm run tuning:serve
 ```
 
-Open [http://127.0.0.1:8787/](http://127.0.0.1:8787/) and connect to the local AI service from the workbench. A local model may use a loopback HTTP endpoint and omit the key if its service permits; public upstreams require HTTPS. The key stays in the proxy process and is never included in the browser or reports. The online demo and ordinary preview on port 4173 provide local computation; use the local entry above for AI features. See the [AI tuning plan](docs/AI-TUNING-PLAN.md) for configuration details.
+A local model may use a loopback HTTP endpoint and omit the key if its service permits; public upstreams require HTTPS. Configuration stays in the proxy process until it stops. A key entered in the page is cleared from the input after saving and is never read back, persisted in browser storage or included in reports. Leaving the key blank preserves its current value; selecting clear removes it. The online demo and ordinary preview on port 4173 provide local computation; use the local entry above for AI features. See the [AI tuning improvement guide](docs/AI-TUNING-IMPROVEMENT-PLAN.md) for details.
 
 ## Views and usage
 

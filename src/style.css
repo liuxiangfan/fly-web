@@ -1701,6 +1701,11 @@ body[data-imu-mode="real"] .section-experiments .hint::before {
   font-size: 0.92rem;
   font-weight: 650;
 }
+.tuning-settings { border-top: 1px solid var(--border); padding-top: 12px; min-width: 0; }
+.tuning-settings summary { cursor: pointer; color: var(--text-dim); font-size: 0.92rem; }
+.tuning-settings label { font-size: 0.85rem; }
+.tuning-settings input:not([type="checkbox"]) { width: 100%; min-width: 0; box-sizing: border-box; }
+#ai-connection-status { overflow-wrap: anywhere; }
 .tuning-optional {
   margin-left: 5px;
   color: var(--text-faint);
