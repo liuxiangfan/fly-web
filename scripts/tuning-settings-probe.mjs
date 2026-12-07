@@ -353,6 +353,7 @@ try {
   const reportBytes = readFileSync(reportPath), report = JSON.parse(reportBytes.toString("utf8"));
   assert.equal(report.kind, "quaternion-attitude-demo/tuning-report"); assert.equal(report.restore, "read-only");
   assert.equal(report.buildId, build.buildId); assert.equal(report.search.length, 13); assert.equal(report.aiSearch.requestsUsed, 1); assert.equal(report.aiSearch.candidatesUsed, 1);
+  assert.deepEqual(report.review, { schema: 1, ai: [{ index: 1, model: MODEL, hypotheses: ["候选必须本地复算。"] }], appliedAtIso: null });
   assert.ok(!reportBytes.includes(Buffer.from(KEY)) && !reportBytes.includes(Buffer.from(BAD_KEY)));
   summary.download = { path: reportPath, sha256: sha(reportBytes), bytes: reportBytes.length, buildId: report.buildId, searchCount: report.search.length };
   await shot("report-exported-760", ["#btn-tuning-export", "#btn-tuning-import"]);
@@ -365,7 +366,46 @@ try {
   assert.match(await text("#tuning-report-view"), /只读调参报告/); assert.match(await text("#tuning-report-view"), /报告内历史结论，不决定当前应用资格/);
   await reach("#tuning-report-view"); await reach("#tuning-history-close");
   await shot("report-import-readonly-760", ["#tuning-report-view", "#tuning-history-close"]);
+  await reach("#tuning-history-application"); await shot("report-not-applied-760", ["#tuning-history-application"]);
+  assert.match(await text("#tuning-history-application"), /截至导出尚未成功应用/);
+  await click("#tuning-history-ai summary"); await reach("#tuning-history-ai");
+  assert.match(await text("#tuning-history-ai"), /待验证.*第 1 轮.*settings-probe-model.*候选必须本地复算/);
+  await shot("report-ai-hypothesis-760", ["#tuning-history-ai"]);
   record("真实导出下载及原生文件选择导入成功，历史报告只读且未启动任务/联网/应用参数");
+  phase = "holdout";
+  await click("#tuning-history-close");
+  const verified = await runJob("#btn-tuning-verify");
+  assert.equal(verified.result.acceptance?.kind, "locked", "当前固定仿真必须有真实通过的留出结果才测试成功应用");
+  await reach("#btn-tuning-apply"); await shot("holdout-verified-760", ["#btn-tuning-apply"]);
+  phase = "apply";
+  const expectedConfig = structuredClone(initialConfig);
+  Object.assign(expectedConfig.estimators.mahony.params, verified.best);
+  await click("#btn-tuning-apply"); await waitText("#tuning-status", /参数已应用.*已核对读回/);
+  assert.deepEqual(await config(), expectedConfig, "只应用锁定算法参数且全部配置读回一致");
+  initialConfig = expectedConfig;
+  await reach("#tuning-status"); await shot("parameters-applied-760", ["#tuning-status"]);
+  const existingDownloads = new Set(readdirSync(downloadDir));
+  await click("#btn-tuning-export"); await waitText("#tuning-status", /报告已导出/);
+  let appliedPath;
+  const appliedDeadline = Date.now() + UI_TIMEOUT;
+  while (Date.now() < appliedDeadline) {
+    const files = readdirSync(downloadDir), name = files.find(name => /^tuning-report-\d+\.json$/.test(name) && !existingDownloads.has(name));
+    if (name && !files.some(name => name.endsWith(".crdownload"))) { appliedPath = join(downloadDir, name); break; }
+    await delay(100);
+  }
+  assert.ok(appliedPath, "应用后报告实际下载完成");
+  const appliedReport = JSON.parse(readFileSync(appliedPath, "utf8"));
+  assert.equal(appliedReport.acceptance.kind, "locked"); assert.equal(typeof appliedReport.review.appliedAtIso, "string");
+  assert.ok(Date.parse(appliedReport.review.appliedAtIso) <= Date.parse(appliedReport.createdAtIso));
+  assert.deepEqual(appliedReport.review.ai, report.review.ai);
+  summary.appliedDownload = { path: appliedPath, sha256: sha(readFileSync(appliedPath)), review: appliedReport.review };
+  phase = "applied-report";
+  const appliedChooserPromise = page.waitForFileChooser(); await click("#btn-tuning-import");
+  await (await appliedChooserPromise).accept([appliedPath]); await waitText("#tuning-status", /只读报告已载入/);
+  await reach("#tuning-history-application");
+  assert.match(await text("#tuning-history-application"), /已应用锁定参数，读回一致/);
+  await shot("report-applied-760", ["#tuning-history-application"]);
+  await unchanged("应用后历史报告"); record("独立留出通过、手动应用、实际报告成功时间与只读导入一致");
   assert.equal(summary.upstream.length, 6); assert.equal(summary.upstream.filter(call => call.kind === "advice").length, 1);
   const storage = await page.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage));
   assert.ok(!storage.includes(KEY) && !storage.includes(BAD_KEY), "Key 不得写入浏览器持久存储");

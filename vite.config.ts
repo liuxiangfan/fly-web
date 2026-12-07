@@ -188,7 +188,8 @@ export default defineConfig({
       ecma: 2020,
       module: true,
       // Three 内部仍以 new 调用匿名函数；unsafe_arrows 会把构造器改成不可构造的箭头函数。
-      compress: { passes: 10, toplevel: true, unsafe_arrows: false, unsafe_methods: true, pure_getters: true, unsafe: true },
+      // 2026-12-07 独立 A/B：关闭内联避免重复函数体，总量 -4262 B、gzip -102 B。
+      compress: { passes: 10, toplevel: true, inline: false, unsafe_arrows: false, unsafe_methods: true, pure_getters: true, unsafe: true },
       // module:true 会保留 ESM 导出名；顶层内部标识符可安全缩短。
       mangle: { toplevel: true },
       format: { comments: false },
