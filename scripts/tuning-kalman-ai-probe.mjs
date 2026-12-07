@@ -697,7 +697,11 @@ try {
   assert.ok(reportView.visible);
   assert.match(reportView.text, /只读调参报告.*ESKF Q\/R/);
   assert.match(reportView.text, /报告内历史结论，不决定当前应用资格/);
-  assert.match(reportView.text, new RegExp(`请求\\s*${live ? 1 : 2}\\s*\/\\s*2.*候选\\s*${final.aiCandidatesUsed}`));
+  // 计数与轮次在历史报告区的独立说明里，不在同一摘要行；从实际历史区域读取。
+  const historyText = (await elements("#tuning-history"))[0];
+  assert.ok(historyText.visible);
+  assert.match(historyText.text, new RegExp(`AI 请求\\s*${live ? 1 : 2}\\s*\/\\s*2.*候选\\s*${final.aiCandidatesUsed}`));
+  assert.ok(report.aiSearch.rounds.every(round => historyText.text.includes(`第 ${round.index} 轮 ${round.model}`)));
   assert.deepEqual(await site(), beforeImport, "文件上传导入前后现场必须完全一致");
   assert.deepEqual(await site(), expectedSite, "已应用时不能恢复导出报告里的旧基线");
   const { status: oldStatus, ...oldState } = stateBeforeImport;

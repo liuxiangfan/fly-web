@@ -1,93 +1,93 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-07T03:16:38.800Z",
-  "sourceCommit": "6ef5bf1b5f013e4dfe2bb094c8e0c1dca69091d2",
-  "sourceDigest": "c853c5a084079134f53689325988dc93",
-  "distHash": "236c01c1ab4a656c",
-  "buildId": "c853c5a08407-236c01c1ab4a656c",
+  "generatedAt": "2026-12-07T08:30:55.704Z",
+  "sourceCommit": "f0b8707e93dede6e5007f448ff85d12883717c15",
+  "sourceDigest": "3a5dd2152429e17481b65af567371f6e",
+  "distHash": "9cf8bf81c4737162",
+  "buildId": "3a5dd2152429-9cf8bf81c4737162",
   "driftProblems": [],
   "note": "体积归因用的是一次**带 sourcemap 的独立重建**（临时目录，测完即删），不修改 dist/；chunk 级 raw/gzip 与 dist/ 同源同配置。",
   "chunks": [
     {
-      "name": "three-BQi4ixf8.js",
-      "file": "assets/three-BQi4ixf8.js",
+      "name": "three-kQFx77Ny.js",
+      "file": "assets/three-kQFx77Ny.js",
       "kind": "vendor-three",
-      "raw": 485606,
-      "gzip": 121307
+      "raw": 483380,
+      "gzip": 121254
     },
     {
-      "name": "index-BiguI683.js",
-      "file": "assets/index-BiguI683.js",
+      "name": "index-1Xk_Yj_8.js",
+      "file": "assets/index-1Xk_Yj_8.js",
       "kind": "main",
-      "raw": 168352,
-      "gzip": 63158
+      "raw": 168627,
+      "gzip": 63218
     },
     {
-      "name": "teaching-ui-C3aqZK1i.js",
-      "file": "assets/teaching-ui-C3aqZK1i.js",
+      "name": "teaching-ui-DH9Fh76x.js",
+      "file": "assets/teaching-ui-DH9Fh76x.js",
       "kind": "lazy-teaching-ui",
-      "raw": 128800,
-      "gzip": 44393
+      "raw": 128931,
+      "gzip": 44383
     },
     {
-      "name": "worker-core-Dl_B8iRg.js",
-      "file": "assets/worker-core-Dl_B8iRg.js",
+      "name": "worker-core-Bfc7ZS7v.js",
+      "file": "assets/worker-core-Bfc7ZS7v.js",
       "kind": "main",
-      "raw": 109781,
-      "gzip": 38253
+      "raw": 107252,
+      "gzip": 38201
     },
     {
-      "name": "tuning-core-B5kQkVbf.js",
-      "file": "assets/tuning-core-B5kQkVbf.js",
+      "name": "tuning-core-CMT3uwO-.js",
+      "file": "assets/tuning-core-CMT3uwO-.js",
       "kind": "lazy-tuning-core",
-      "raw": 58957,
-      "gzip": 20870
+      "raw": 59928,
+      "gzip": 21129
     },
     {
-      "name": "diagnostics-ui-BKpf9f0w.js",
-      "file": "assets/diagnostics-ui-BKpf9f0w.js",
+      "name": "diagnostics-ui-usUXiqIu.js",
+      "file": "assets/diagnostics-ui-usUXiqIu.js",
       "kind": "lazy-diagnostics-ui",
-      "raw": 55878,
-      "gzip": 18904
+      "raw": 55946,
+      "gzip": 18862
     },
     {
-      "name": "tuning-ui-BhLLIvtj.js",
-      "file": "assets/tuning-ui-BhLLIvtj.js",
+      "name": "tuning-ui-COy6_Eqf.js",
+      "file": "assets/tuning-ui-COy6_Eqf.js",
       "kind": "lazy-tuning-ui",
-      "raw": 34457,
-      "gzip": 14488
+      "raw": 35299,
+      "gzip": 14770
     },
     {
-      "name": "runner-BErwOj98.js",
-      "file": "assets/runner-BErwOj98.js",
+      "name": "runner-BvFafkuq.js",
+      "file": "assets/runner-BvFafkuq.js",
       "kind": "shared-runner",
       "raw": 13779,
-      "gzip": 5515
+      "gzip": 5516
     },
     {
-      "name": "tools-ui-B6qr-V7p.js",
-      "file": "assets/tools-ui-B6qr-V7p.js",
+      "name": "tools-ui-CiE9eNSL.js",
+      "file": "assets/tools-ui-CiE9eNSL.js",
       "kind": "lazy-tools-ui",
-      "raw": 9156,
-      "gzip": 4534
+      "raw": 9170,
+      "gzip": 4541
     },
     {
-      "name": "app-shared-CeoRtNyJ.js",
-      "file": "assets/app-shared-CeoRtNyJ.js",
+      "name": "app-shared-BT4V40gj.js",
+      "file": "assets/app-shared-BT4V40gj.js",
       "kind": "shared-app",
-      "raw": 9504,
-      "gzip": 3802
+      "raw": 9514,
+      "gzip": 3808
     },
     {
-      "name": "comparison.worker-DnxE5LaM.js",
-      "file": "assets/comparison.worker-DnxE5LaM.js",
+      "name": "comparison.worker-Bsh6hX6q.js",
+      "file": "assets/comparison.worker-Bsh6hX6q.js",
       "kind": "worker-entry",
       "raw": 1988,
       "gzip": 987
     },
     {
-      "name": "batch.worker-BXAZa2J9.js",
-      "file": "assets/batch.worker-BXAZa2J9.js",
+      "name": "batch.worker-CavbNQau.js",
+      "file": "assets/batch.worker-CavbNQau.js",
       "kind": "worker-entry",
       "raw": 1352,
       "gzip": 676
@@ -100,16 +100,16 @@
       "gzip": 661
     },
     {
-      "name": "tuning.worker-Dp0zlXpA.js",
-      "file": "assets/tuning.worker-Dp0zlXpA.js",
+      "name": "tuning.worker-ClCdqmBk.js",
+      "file": "assets/tuning.worker-ClCdqmBk.js",
       "kind": "worker-entry",
       "raw": 114,
       "gzip": 112
     }
   ],
   "totals": {
-    "gzipSum": 337660,
-    "rawSum": 1079126,
+    "gzipSum": 338118,
+    "rawSum": 1076682,
     "files": 14
   },
   "mainAttribution": {

@@ -217,6 +217,41 @@ test("报告：拒绝伪造锁定、留出重复/串集/换候选及虚报通过
   assert.equal(validateTuningReport(bad).mode, "validated", "已完成验收不等于通过");
 });
 
+test("报告：复盘扩展保留假设、零候选轮次与成功应用时间，旧报告不补造", () => {
+  const aiSearch = { requestsUsed: 2, requestLimit: 2, candidatesUsed: 1, candidateLimit: 8,
+    rounds: [{ index: 2, candidateCount: 1, model: "second-model", best, meanDeltaDeg: -0.5 }] };
+  const review = { schema: 1 as const, ai: [
+    { index: 1, model: "first-model", hypotheses: ["<img src=x onerror=alert(1)>"] },
+    { index: 2, model: "second-model", hypotheses: ["待验证假设"] },
+  ], appliedAtIso: "2026-11-29T23:59:00.000Z" };
+  const report = reportOf({ aiSearch, review });
+  assert.deepEqual(validateTuningReport(JSON.parse(serializeTuningReport(report))).review, review);
+  assert.equal(reportOf().review, undefined, "旧报告没有应用记录");
+  assert.equal(reportOf({ review: { schema: 1, ai: [], appliedAtIso: null } }).review?.appliedAtIso, null);
+  review.ai[1].hypotheses[0] = "外部修改";
+  assert.equal(report.review!.ai[1].hypotheses[0], "待验证假设", "报告保存独立快照");
+});
+
+test("报告：拒绝非法复盘字段、假设轮次与未经留出验收的应用声明", () => {
+  const aiSearch = { requestsUsed: 1, requestLimit: 2, candidatesUsed: 1, candidateLimit: 8,
+    rounds: [{ index: 1, candidateCount: 1, model: "model", best, meanDeltaDeg: -0.5 }] };
+  const review = { schema: 1 as const, ai: [{ index: 1, model: "model", hypotheses: ["假设"] }], appliedAtIso: null };
+  const report = reportOf({ aiSearch, review });
+  const bad = (value: unknown) => assert.throws(() => validateTuningReport({ ...report, review: value }), /复盘|应用记录/);
+  for (const value of [null, [], {}, { ...review, schema: 2 }, { ...review, extra: true }, { ...review, ai: null },
+    { ...review, ai: [null] }, { ...review, ai: [{ ...review.ai[0], index: 0 }] },
+    { ...review, ai: [{ ...review.ai[0], index: 2 }] }, { ...review, ai: [review.ai[0], review.ai[0]] },
+    { ...review, ai: [{ ...review.ai[0], model: "other" }] },
+    { ...review, ai: [{ ...review.ai[0], hypotheses: [false] }] },
+    { ...review, ai: [{ ...review.ai[0], hypotheses: ["x".repeat(501)] }] },
+    { ...review, ai: [{ ...review.ai[0], hypotheses: Array(13).fill("x") }] },
+    { ...review, appliedAtIso: "invalid" }, { ...review, appliedAtIso: "2026-12-01T00:00:00Z" }]) bad(value);
+  const exploratory = { ...result, holdout: [], acceptance: null, mode: "exploratory" as const };
+  assert.throws(() => reportOf({ result: exploratory, aiSearch,
+    review: { ...review, appliedAtIso: "2026-11-29T00:00:00Z" } }), /应用记录/);
+  assert.throws(() => reportOf({ review }), /复盘/, "没有请求账本不得声称存在模型分析");
+});
+
 const logFrames = (hasTruth: boolean): RecordedDataset["frames"] => Array.from({ length: 21 }, (_, index) => ({
   tMs: index * 50, gyroDps: [0, 0, 0], accelMs2: [0, 0, 9.80665], magUt: [30, 0, 40],
   hasMag: true, gyroValid: true, accelValid: true, ...(hasTruth ? { qTrue: { w: 1, x: 0, y: 0, z: 0 } } : {}),

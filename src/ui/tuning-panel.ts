@@ -8,7 +8,7 @@ import { KALMAN_AI_TUNING_POLICY, candidateKey, effectiveBaselineValues, effecti
 import type { ExperimentConfig } from "../core/experiment-config";
 import { monotonicTimelineMs, parseImuCsv } from "../core/replay";
 import type { RecordedDataset, RecordedRunResult } from "../core/tuning-recorded";
-import { buildTuningReport, serializeTuningReport, validateTuningReport, type TuningReportAiRound, type TuningReportRun } from "../core/tuning-report";
+import { buildTuningReport, serializeTuningReport, validateTuningReport, type TuningReportAiRound, type TuningReportReview, type TuningReportRun } from "../core/tuning-report";
 import { buildAiTuningSummary, serializeAiSummary, validateAiSuggestion, type AiSuggestion } from "../core/ai-advisor";
 import { recordTuningData, unseenTuningData } from "../core/tuning-data-use";
 import { mountTuningConnection, type AiSession } from "./tuning-connection";
@@ -86,6 +86,7 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
   let prepared: (AiSession & { summary: string }) | null = null;
   let requestsUsed = 0, verifyAttempted = false;
   let rounds: TuningReportAiRound[] = [];
+  let review: TuningReportReview = { schema: 1, ai: [], appliedAtIso: null };
   const setStatus = (text: string): void => { if (!disposed) status.textContent = text; };
   const candidatesUsed = (): number => rounds.reduce((sum, round) => sum + round.candidateCount, 0);
   const recorded = (): boolean => source.value === "recorded-imu";
@@ -140,6 +141,7 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
     clearAi(); aiStatus.textContent = "";
     task = null; result = null; applied = holdoutUsed = validationStale = tracked = finishedAi = false;
     requestsUsed = 0; rounds = []; verifyAttempted = false;
+    review = { schema: 1, ai: [], appliedAtIso: null };
     title.textContent = "尚无结果";
     const empty = document.createElement("div");
     empty.className = "tuning-empty";
@@ -438,7 +440,7 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
   }
   function currentReport() {
     if (!result || !task) throw new Error("尚无调参结果");
-    return buildTuningReport({ createdAtIso: new Date().toISOString(), buildId: result.buildId, task, result,
+    return buildTuningReport({ createdAtIso: new Date().toISOString(), buildId: result.buildId, task, result, review,
       ...(requestsUsed || task.estimator === "comp" || task.estimator === "kalman" && task.policy.id === KALMAN_AI_TUNING_POLICY.id ? {
         aiSearch: { requestsUsed, requestLimit: ROUNDS, candidatesUsed: candidatesUsed(), candidateLimit: ROUNDS * PER_ROUND, rounds },
       } : {}),
@@ -529,10 +531,12 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
     if (job || !task || task.estimator !== algorithm() || !result?.locked || !canApply()) return;
     const written = options.apply(task.estimator, result.locked);
     if (!written.ok) { setStatus(`应用失败：${written.error}`); return; }
+    review.appliedAtIso = new Date().toISOString();
     applied = true; releaseWorker(); setStatus(`参数已应用：${valuesText(result.locked)}（已核对读回）`); render(); refresh();
   });
   function showSuggestion(suggestion: AiSuggestion, model: string): void {
     if (!task || !result) return;
+    review.ai.push({ index: requestsUsed, model, hypotheses: [...suggestion.hypotheses] });
     const base = effectiveBaselineValues(task);
     if (!base.ok) throw new Error(base.error);
     const seen = new Set([candidateKey(base.value), ...result.search.map(item => candidateKey(item.candidate.effective))]);
@@ -655,7 +659,18 @@ export function mountTuningPanel(options: TuningPanelOptions): TuningPanelApi {
       }, "tuning-history");
       note(history, report.aiSearch ? `AI 请求 ${report.aiSearch.requestsUsed}/${report.aiSearch.requestLimit} · 候选 ${report.aiSearch.candidatesUsed}/${report.aiSearch.candidateLimit}；` +
         report.aiSearch.rounds.map(round => `第 ${round.index} 轮 ${round.model ?? "模型未记录"}：${round.candidateCount} 个候选`).join("；") : "AI 轮次与模型：未记录。");
-      note(history, "AI 假设摘要、用户应用决定：未记录。");
+      const review = report.review;
+      note(history, review ? review.appliedAtIso
+        ? `历史应用记录：${review.appliedAtIso} 已应用锁定参数，读回一致（仅为报告记录，不表示当前配置）。`
+        : "历史应用记录：截至导出尚未成功应用，不代表主动拒绝。"
+        : "AI 假设摘要、用户应用决定：未记录。", "tuning-history-application");
+      if (review) {
+        const details = document.createElement("details"), summary = document.createElement("summary");
+        details.id = "tuning-history-ai"; summary.textContent = "AI 假设摘要（待验证，不作为精度证据）"; details.append(summary);
+        if (!review.ai.length) note(details, "本任务没有已返回的 AI 假设记录。");
+        for (const item of review.ai) note(details, `第 ${item.index} 轮 · ${item.model}：${item.hypotheses.join("；") || "未提供假设"}`);
+        history.append(details);
+      }
       get("tuning-report-view").scrollIntoView({ block: "nearest" }); setStatus("只读报告已载入；未修改当前解算。");
     } catch (error) { setStatus(`报告导入失败：${errorText(error)}`); }
   });

@@ -53,6 +53,7 @@ class Element extends EventTarget {
   get isConnected(): boolean { return Boolean(this.parent); }
   focus() {} scrollIntoView() {} showModal() { this.open = true; } close() { this.open = false; }
   click() { this.dispatchEvent(new Event("click")); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
 }
 const controls = { kp: { min: 0.05, max: 5, step: 0.05 }, ki: { min: 0, max: 0.5, step: 0.01 }, alpha: { min: 0.05, max: 5, step: 0.05 } };
 const config = () => ({ ...defaultExperimentConfig(), durationSec: 1 });
@@ -90,7 +91,10 @@ async function panel(body: (h: {
   get(id: string): Element; api: TuningPanelApi; workers: FakeWorker[]; storage: Map<string, string>;
   start(): Promise<FakeWorker>; complete(worker: FakeWorker, result?: TuningDone): TuningDone;
   import(report: TuningReport): Promise<void>; setFetch(fn: typeof fetch): void;
-}) => Promise<void>) {
+  export(): Promise<TuningReport>; failApply(): void;
+}) => Promise<void>, expectedApplyCalls = 0) {
+  let download: Blob | undefined, applyOk = true;
+  const NativeURL = URL;
   const roots = new Map<string, Element>(), workers: FakeWorker[] = [], storage = new Map<string, string>();
   const get = (id: string) => { for (const root of roots.values()) { const child = root.querySelector(`#${id}`); if (child) return child; }
     if (!roots.has(id)) { const root = new Element(); root.id = id; roots.set(id, root); } return roots.get(id)!; };
@@ -104,22 +108,25 @@ async function panel(body: (h: {
     navigator: { locks: { request: async (_key: string, _options: unknown, callback: () => unknown) => callback() } },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
     Worker: class extends FakeWorker { constructor() { super(); workers.push(this); } },
+    URL: class extends NativeURL { static createObjectURL(blob: Blob) { download = blob; return "blob:test-report"; } static revokeObjectURL() {} },
     AbortController: class extends NativeAbortController { constructor() { super(); setMaxListeners(0, this.signal); } },
     fetch: async (url: string) => url === "/" ? new Response(null, { headers: { "x-tuning-ai": "1" } }) : Response.json(session),
   })) replace(key, value);
   const c = config();
   let applyCalls = 0;
   const api = mountTuningPanel({ baseConfig: () => structuredClone(c), controls: () => controls, buildId: () => "view-contract", stale: () => false,
-    apply: () => { applyCalls++; return { ok: true }; } });
+    apply: () => { applyCalls++; return { ok: applyOk, error: applyOk ? undefined : "读回不一致，已回滚" }; } });
   try {
     await body({ get, api, workers, storage, setFetch: fn => replace("fetch", fn),
+      failApply: () => { applyOk = false; },
+      export: async () => { download = undefined; get("btn-tuning-export").click(); const blob = download as Blob | undefined; assert.ok(blob, api.state().status); return JSON.parse(await blob.text()); },
       start: async () => { const count = workers.length; get("btn-tuning-run").click(); await until(() => workers.length > count); return workers[workers.length - 1]!; },
       complete: (worker, result = fixture(worker.request!.task)) => { worker.onmessage?.({ data: { type: "done", jobId: worker.request!.jobId, result } }); return result; },
       import: async report => { const before = get("tuning-report-view"); get("tuning-report-file").files = [{ text: async () => serializeTuningReport(report) }];
         get("tuning-report-file").dispatchEvent(new Event("change")); await until(() => get("tuning-report-view") !== before || /导入失败/.test(api.state().status));
         assert.doesNotMatch(api.state().status, /导入失败/); },
     });
-    assert.equal(applyCalls, 0, "阅读/取消不能应用参数"); assert.deepEqual(c, config(), "不能改写实时配置");
+    assert.equal(applyCalls, expectedApplyCalls, "只能显式应用，阅读/取消不能应用参数"); assert.deepEqual(c, config(), "不能改写实时配置");
   } finally { api.dispose(); for (const [key, descriptor] of originals) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key); } }
 }
 class FakeWorker {
@@ -175,6 +182,51 @@ test("独立历史报告展开自己的基线/四种来源/留出；关闭重开
     h.get("tuning-history-close").click(); assert.equal(history.hidden, true); assert.equal(history.children.length, 0);
     assert.equal(h.api.state().result, before.result); assert.equal(h.api.state().accepted, true);
   }
+}));
+
+for (const success of [false, true]) test(`报告应用记录只在成功读回后写入（${success}），重跑清空`, async () => panel(async h => {
+  const worker = await h.start(); h.complete(worker);
+  h.get("btn-tuning-verify").click(); await until(() => h.api.state().holdoutUsed);
+  h.complete(worker, fixture(worker.request!.task, ["grid"], true));
+  assert.equal((await h.export()).review?.appliedAtIso, null);
+  if (!success) h.failApply();
+  h.get("btn-tuning-apply").click();
+  if (!success) {
+    assert.match(h.api.state().status, /应用失败.*读回不一致.*已回滚/);
+    assert.equal(h.get("btn-tuning-apply").hidden, false, "读回失败不能标成已应用");
+  }
+  const report = await h.export();
+  assert.equal(typeof report.review?.appliedAtIso, success ? "string" : "object");
+  if (!success) assert.equal(report.review?.appliedAtIso, null);
+  await h.import(report);
+  assert.match(h.get("tuning-history").textContent, success ? /历史应用记录.*已应用.*读回一致/ : /截至导出尚未成功应用/);
+  const next = await h.start(); h.complete(next);
+  assert.deepEqual((await h.export()).review, { schema: 1, ai: [], appliedAtIso: null });
+}, 1));
+
+test("零有效候选的假设按原轮次/模型保留，导入不会覆盖当前复盘", async () => panel(async h => {
+  const worker = await h.start(); h.complete(worker);
+  for (let index = 1; index <= 2; index++) {
+    const current = { ...session, model: `model-${index}`, revision: index };
+    h.setFetch(async url => String(url) === "/" ? new Response(null, { headers: { "x-tuning-ai": "1" } }) : Response.json(current));
+    h.get("btn-ai-request").click(); await until(() => /已准备/.test(h.get("ai-status").textContent));
+    h.setFetch(async () => Response.json({ ...current, suggestion: { schema: 1, kind: "quaternion-attitude-demo/ai-suggestion",
+      observations: [], hypotheses: [`假设 ${index} <script>not executable</script>`], validation: [], risks: [], candidates: [] } }));
+    h.get("btn-ai-send").click(); await until(() => /未给出新的有效候选/.test(h.get("ai-status").textContent));
+  }
+  const report = await h.export();
+  assert.deepEqual(report.review?.ai.map(item => [item.index, item.model]), [[1, "model-1"], [2, "model-2"]]);
+  assert.equal(report.aiSearch!.candidatesUsed, 0);
+  await h.import(report);
+  assert.match(h.get("tuning-history").textContent, /假设 1 <script>not executable<\/script>/);
+  const historical = reportOf(task(), fixture(task(), ["grid"], true));
+  historical.review = { schema: 1, ai: [], appliedAtIso: "2026-12-05T23:59:00Z" };
+  await h.import(historical);
+  assert.match(h.get("tuning-history").textContent, /2026-12-05T23:59:00Z.*已应用锁定参数/);
+  assert.doesNotMatch(h.get("tuning-history").textContent, /假设 1|model-1/);
+  assert.deepEqual((await h.export()).review, report.review, "不同历史应用和 AI 记录不能覆盖当前复盘");
+  await h.import(reportOf(task(), fixture(task())));
+  assert.deepEqual((await h.export()).review, report.review, "历史报告不覆盖当前复盘记录");
 }));
 
 for (const evaluation of ["static", "diagnostic", "physical"] as const) test(`日志 ${evaluation} 报告按原模式解释，不借用当前算法/模式`, async () => panel(async h => {
@@ -351,11 +403,15 @@ test("取消后的迟到AI建议不能替换当前结果或恢复建议卡", asy
   let complete!: (response: Response) => void;
   h.setFetch(async () => new Promise<Response>(resolve => { complete = resolve; }));
   h.get("btn-ai-send").click(); await until(() => Boolean(complete)); h.get("btn-tuning-cancel").click();
+  assert.deepEqual((await h.export()).review, { schema: 1, ai: [], appliedAtIso: null });
+  assert.equal(h.api.state().result, result); assert.equal(worker.terminated, false);
+  const next = await h.start(), nextResult = h.complete(next);
   const status = h.api.state().status;
-  complete(Response.json({ ...session, suggestion: { schema: 1, kind: "quaternion-attitude-demo/ai-suggestion", observations: [], hypotheses: [], validation: [], risks: [], candidates: [{ kp: 2, ki: 0.2 }] } }));
+  complete(Response.json({ ...session, suggestion: { schema: 1, kind: "quaternion-attitude-demo/ai-suggestion", observations: [], hypotheses: ["已取消旧任务的假设"], validation: [], risks: [], candidates: [{ kp: 2, ki: 0.2 }] } }));
   await setImmediate(); await setImmediate();
-  assert.equal(h.api.state().status, status); assert.equal(h.api.state().result, result);
-  assert.equal(h.get("ai-result").children.length, 0); assert.equal(h.api.state().aiRequestsUsed, 1); assert.equal(worker.terminated, false);
+  assert.equal(h.api.state().status, status); assert.equal(h.api.state().result, nextResult);
+  assert.equal(h.get("ai-result").children.length, 0); assert.equal(h.api.state().aiRequestsUsed, 0); assert.equal(worker.terminated, true);
+  assert.deepEqual((await h.export()).review, { schema: 1, ai: [], appliedAtIso: null }, "迟到旧假设不得写入新任务报告");
 }));
 
 for (const stored of [false, true]) test(`留出${stored ? "已写入账本但登记尚未返回" : "等待用途锁且未写入"}时取消，不承诺未消耗，也不沿用中断任务`, async () => panel(async h => {

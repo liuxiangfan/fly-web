@@ -35,6 +35,12 @@ export interface TuningReportAiSearch {
   candidateLimit: number;
   rounds: TuningReportAiRound[];
 }
+export interface TuningReportReview {
+  schema: 1;
+  ai: { index: number; model: string; hypotheses: string[] }[];
+  /** null 表示截至导出未成功应用；整个扩展缺失表示旧报告未记录。 */
+  appliedAtIso: string | null;
+}
 export interface TuningReport {
   schema: typeof TUNING_REPORT_SCHEMA;
   kind: typeof TUNING_REPORT_KIND;
@@ -50,6 +56,7 @@ export interface TuningReport {
   acceptance: TuningDone["acceptance"];
   mode: TuningDone["mode"];
   aiSearch?: TuningReportAiSearch;
+  review?: TuningReportReview;
   notes: string[];
 }
 
@@ -94,6 +101,7 @@ export function buildTuningReport(input: {
   task: TuningTask;
   result: TuningDone;
   aiSearch?: TuningReportAiSearch;
+  review?: TuningReportReview;
 }): TuningReport {
   const parsed = parseTuningTask(input.task);
   if (!parsed.ok) throw new Error(`报告任务非法：${parsed.error}`);
@@ -111,6 +119,7 @@ export function buildTuningReport(input: {
     holdout: input.result.holdout.map(compactRun), acceptance: input.result.acceptance,
     mode: input.result.mode,
     ...(input.aiSearch !== undefined ? { aiSearch: input.aiSearch } : {}),
+    ...(input.review !== undefined ? { review: input.review } : {}),
     notes: [...NOTES],
   }));
 }
@@ -325,6 +334,23 @@ export function validateTuningReport(raw: unknown): TuningReport {
       if (!sameValues(round.best, scored.candidate) || round.meanDeltaDeg !== scored.deltaMeanDeg) throw new Error("报告多轮记录不符本轮实测评分");
       offset += round.candidateCount;
     }
+  }
+  if (report.review !== undefined) {
+    const review = report.review;
+    if (!review || review.schema !== 1 || Object.keys(review).sort().join() !== "ai,appliedAtIso,schema" ||
+        !Array.isArray(review.ai) || review.ai.length > 2) throw new Error("报告复盘字段非法");
+    let previous = 0;
+    for (const item of review.ai) {
+      if (!item || Object.keys(item).sort().join() !== "hypotheses,index,model" ||
+          !Number.isSafeInteger(item.index) || item.index <= previous || item.index > (report.aiSearch?.requestsUsed ?? 0) ||
+          typeof item.model !== "string" || !item.model.trim() || item.model.length > 500 ||
+          !Array.isArray(item.hypotheses) || item.hypotheses.length > 12 || item.hypotheses.some(text => typeof text !== "string" || text.length > 500) ||
+          report.aiSearch?.rounds.some(round => round.index === item.index && round.model !== item.model)) throw new Error("报告复盘轮次非法");
+      previous = item.index;
+    }
+    if (review.appliedAtIso !== null && (typeof review.appliedAtIso !== "string" || !iso(review.appliedAtIso) ||
+        Date.parse(review.appliedAtIso) > Date.parse(report.createdAtIso) || report.mode !== "validated" ||
+        report.acceptance?.kind !== "locked" || !report.locked)) throw new Error("报告应用记录缺少有效时间或留出通过证据");
   }
   return { ...report, task } as TuningReport;
 }
