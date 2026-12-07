@@ -6,6 +6,14 @@
 >
 > 新增一轮里程碑时：在本文件顶部加一节（倒序），同步 PROJECT-STATE 的当前状态与验证入口。
 
+## 2026-12-07 · v0.5.1 发布验收
+
+- AI 设置与复盘改进提交 `a4a53edeb202c18dda7b8ef313fee8de8f57ff56` 已由 [PR #11](https://github.com/liuxiangfan/fly-web/pull/11) 合入 `master`，合并提交 `bd7fb96d372e458f0f1f1d2e3dad0b4de2fe608f`。
+- PR 的 [CI 47744997415](https://github.com/liuxiangfan/fly-web/actions/runs/47744997415) gate、app108/108、devices21/21 与[部署验证 47744997447](https://github.com/liuxiangfan/fly-web/actions/runs/47744997447) verify、完整套件129/129全部通过。已下载原件核对54个执行步骤、三份summary与四份逐片报告：退出0、0FAIL、0冒烟warning、无漏项/重复/跳过/非计划重启；每片计划内浏览器重建1次。测试合并提交 `d82b8617c50211c5097dff97613763a052eb7c07` 的父链及263个产品/脚本/workflow blob与PR head一致，源码摘要 `c853c5a084079134f53689325988dc93`（148文件），构建 `c853c5a08407-e56eed38390adbba`。汇总在 `contracts/pr11-readonly-bkU4Bk/acceptance-summary.json`，原件在 `ci-downloads/pr11-*`。
+- [首次生产运行 47746919351](https://github.com/liuxiangfan/fly-web/actions/runs/47746919351) 的 verify、deploy 与自动部署后smoke已通过。本机独立核对线上合并提交 `bd7fb96d372e`、构建 `c853c5a08407-f1bfef1cc00be4df`，源码摘要与148文件的Git blob独立重算一致；HTTP200、时钟0.8→2.4s、五行评测、Canvas、页面/HTTP身份匹配、控制台错误0。原件 `contracts/publish-v051-MLnt9c/postdeploy-merge.json` 与 `production-merge-identity.json`。
+- 本次回填仅改发布文档，会再次触发自动部署。生产完整套件仍按实际作业与下载原件单独验收，不以workflow总览代替；最终文档提交的部署结果、精确SHA与线上身份登记在 [v0.5.1 Release](https://github.com/liuxiangfan/fly-web/releases/tag/v0.5.1)，通过后才创建正式标签。
+- 安装审计保留18项漏洞告警（6 moderate、11 high、1 critical），另有DEP0169与Actions Node20弃用警告，不能据冒烟0warning宣称整个工作流无警告。锁文件与v0.5.0同为 `d79c0505ebf6608374b3d62403db6e00cbdcdfe0`，本次没有更新依赖。逐项核对后未发现相关漏洞在当前静态dist或本机调参代理中的可达触发点；Windows覆盖率命令、Vite开发服务与浏览器测试工具链风险仍保留，后续单独升级验证。原始audit及归因在 `contracts/publish-v051-MLnt9c/`。
+
 ## 2026-12-07 · v0.5.1 发布前复核
 
 - 接管 AI 设置与调参复盘改进，复核后修复 Key 首尾空白和截断边界脱敏：保存、发送与脱敏使用同一 Key，建议先解码脱敏再截断。GUI 夹具只允许自身假上游 origin，禁止重定向与外部出站。

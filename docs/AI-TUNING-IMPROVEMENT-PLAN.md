@@ -241,6 +241,7 @@ README 继续保持中英镜像和现有固定结构，不把实施步骤或过�
 - 冻结构建 `c853c5a08407-236c01c1ab4a656c`，源码摘要 `c853c5a084079134f53689325988dc93`；完整基础门禁、教材全量复算、体积报告独立重建与 `evidence:verify` 通过，预算 19/19，未新增调线。
 - `visual/tuning-settings-WNTKgr/`：11 组定向浏览器回归、15 张逐图查看、42 次760 px全矩形及五点命中通过，实际导出与只读导入成功。正常路径/非预期 console error、pageerror 均0；两次故意接口失败单独登记，另有4条ReadPixels性能警告。全部6次请求为假上游，不构成真实模型收益证据。
 - 步骤5的真实模型调用与增益仍未完成。公网部署仍为静态应用，AI设置通过本机代理使用。
+- 发布记录：[PR #11](https://github.com/liuxiangfan/fly-web/pull/11) 已合入master；CI分片108+21与部署验证完整套件129项均通过，合并代码已部署并通过独立线上smoke。最终发布提交与生产验收见 [v0.5.1 Release](https://github.com/liuxiangfan/fly-web/releases/tag/v0.5.1) 及项目状态。
 
 ## 6. 后置事项
 

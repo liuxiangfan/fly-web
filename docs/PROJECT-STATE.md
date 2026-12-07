@@ -2,9 +2,13 @@
 
 <!-- current:begin -->
 
-> **当前发布代码：`master` · [v0.5.0](https://github.com/liuxiangfan/fly-web/releases/tag/v0.5.0)（2026-12-06）**。四算法仿真／日志调参与有限 AI、shader 减重、760 px 工作台修复和中英文 README 已由 [PR #10](https://github.com/liuxiangfan/fly-web/pull/10) 合入 `master`，代码合并提交 `24fc2692f870ba602ea87ed9e597e319f762aedb`。保持桌面个人自学方向；未扩展真机、课堂或手机端验收。
+> **v0.5.1 发布代码：`master` · [Release](https://github.com/liuxiangfan/fly-web/releases/tag/v0.5.1)（2026-12-07）**。AI 设置、连接测试与失败恢复、静态指标和只读报告复盘已由 [PR #11](https://github.com/liuxiangfan/fly-web/pull/11) 合入，合并提交 `bd7fb96d372e458f0f1f1d2e3dad0b4de2fe608f`。PR 的 [CI](https://github.com/liuxiangfan/fly-web/actions/runs/47744997415) gate、app108/108、devices21/21，以及[部署验证](https://github.com/liuxiangfan/fly-web/actions/runs/47744997447) verify、完整套件129/129均通过；下载原件确认0FAIL/0冒烟warning、完整集合与测试提交身份一致。
 >
-> **v0.5.1 发布候选（2026-12-07）**：AI 设置、连接测试、指标与只读复盘已完成本机复核；额外修复 Key 空白/截断脱敏、跨页面配置回读撤销旧确认及运行中展开设置解锁补读，假上游夹具限制出站。冻结源码 `c853c5a084079134f53689325988dc93`（148 文件），构建 `c853c5a08407-236c01c1ab4a656c`。完整门禁、教材复算、体积独立重建及严格证据绑定通过，预算 19/19、无新增调线；代理/连接/视图/策略契约分别 30/46/27/9 项通过。`visual/tuning-settings-WNTKgr/` 的 11 组浏览器检查、15 张逐图 Read、42 次760 px矩形与五点命中通过；正常路径和非预期控制台错误、页面异常0，故意接口错误2、ReadPixels warning4。真实模型增益仍未验证。发布流程进行中，最终 CI/部署/Release 状态见后续回填。
+> **生产身份与边界**：[首次生产运行](https://github.com/liuxiangfan/fly-web/actions/runs/47746919351) verify/deploy通过，合并提交线上构建 `c853c5a08407-f1bfef1cc00be4df`、源码摘要 `c853c5a084079134f53689325988dc93`（148文件）；Git blob独立重算及本机部署后smoke均通过，HTTP200、时钟/五行评测/Canvas/页面与HTTP身份/控制台零错误。完整套件单独核验，最终发布提交与部署结果登记在Release；此文档回填也会自动部署，标签固定到验收通过的精确提交，以线上 `/build-provenance.json` 对照。保持桌面个人自学方向，AI通过本机 `npm run tuning:serve` 使用；未新增真实模型增益、长稳或真机验收。依赖锁未变，安装审计18项告警及Actions弃用提示保留，已核对当前生产/代理路径无相关可达触发点，开发和测试工具链仍需后续升级。
+>
+> **上一正式版本 v0.5.0（2026-12-06）**：四算法仿真／日志调参与有限 AI、shader 减重、760 px 工作台修复和中英文 README 已由 [PR #10](https://github.com/liuxiangfan/fly-web/pull/10) 合入 `master`，代码合并提交 `24fc2692f870ba602ea87ed9e597e319f762aedb`。
+>
+> **v0.5.1 发布候选（2026-12-07）**：AI 设置、连接测试、指标与只读复盘已完成本机复核；额外修复 Key 空白/截断脱敏、跨页面配置回读撤销旧确认及运行中展开设置解锁补读，假上游夹具限制出站。冻结源码 `c853c5a084079134f53689325988dc93`（148 文件），构建 `c853c5a08407-236c01c1ab4a656c`。完整门禁、教材复算、体积独立重建及严格证据绑定通过，预算 19/19、无新增调线；代理/连接/视图/策略契约分别 30/46/27/9 项通过。`visual/tuning-settings-WNTKgr/` 的 11 组浏览器检查、15 张逐图 Read、42 次760 px矩形与五点命中通过；正常路径和非预期控制台错误、页面异常0，故意接口错误2、ReadPixels warning4。真实模型增益仍未验证。此段保留提交前冻结验收，正式发布身份以顶部生产记录、Release与线上溯源为准。
 >
 > **本机改进（2026-12-06 阶段记录）**：2026-12-06 完成 [AI 调参改进步骤](AI-TUNING-IMPROVEMENT-PLAN.md)：工作台新增“AI 设置”（Base URL/Key/模型，运行时保存、无需重启代理）与显式“测试连接”；静态指标改为漂移 RMS/最大漂移角/最大帧间角速率，非 ESKF 补逐配对退化说明；只读报告导入复用结果表并独立展示；取消与留出登记提示细化。最终构建 `ad8e6231d75e-48915bb15ae996db`，源码摘要 `ad8e6231d75e963b92c4fc8d9b6cb030`（148 文件）；完整 `tsc → check → build → budget` 退出 0，预算 19/19（所有者授权仅将总量 2304→2309 KiB、全部 JS 365→367 KiB，余 0.3/0.6 KB）。契约：代理 27/27、连接 34/34、视图 20/20、策略对照 9/9。浏览器用本机假上游验证保存/测试/401 恢复/12 网格/AI 复算/760 px 命中，未连真实模型；真实 AI 增益、完整冒烟与长稳未重跑，未提交或部署。证据：`contracts/ai-improvements-oQrL1f/`、`visual/ai-settings-oQrL1f/`。
 >
