@@ -6,6 +6,13 @@
 >
 > 新增一轮里程碑时：在本文件顶部加一节（倒序），同步 PROJECT-STATE 的当前状态与验证入口。
 
+## 2026-12-07 · v0.5.2 后体积预算调线（所有者授权）
+
+- 为确认是否还存在可回收余量，先做同源 A/B（level 9 gzip）：基线全部 JS `338119 B`；terser `ecma:2022` 产物与基线逐字节相同；移除 `console.log/debug` 仅 `-82 B` 且改变调试行为；`moduleSideEffects:false` 会把 three 与 app-shared 摇成空 chunk（总产物 -956062 B），属无效构建，已弃用。
+- 结构检查未发现重复或死代码空间：主包与 worker-core 重复模块 0；13 个 JS chunk 两两重复模块 0；跨文件重复长字符串仅 1275 B（多为模块引用路径）；未引用源码不进入产物；17 个字体文件全部被 CSS/HTML 引用。
+- 按所有者授权，仅将“全部 JS 合计 gzip”名义 `367→372 KiB`（有效 330.3→334.8 KiB，实测余约 4.6 KiB）；总产物上限 2309 KiB、其余 17 项、90% 规则与冻结基线不变。这不是减重，只解决后续功能被该线卡住的问题；当前最紧项变为总产物（余 2.6 KiB）。
+- 预算契约同步断言新上限与授权日期；`node scripts/distbudget.mjs` 19/19 通过，`budget-contract.test.mjs` 0 fail。
+
 ## 2026-12-07 · v0.5.2 发布验收
 
 - [PR #12](https://github.com/liuxiangfan/fly-web/pull/12) 已合入 `master`，合并提交 `cd83ae71f039a96d7ff4572c060a3d88d807394d`。PR 的 [CI 47814872313](https://github.com/liuxiangfan/fly-web/actions/runs/47814872313) gate、app108/108、devices21/21 与[完整套件 47814872388](https://github.com/liuxiangfan/fly-web/actions/runs/47814872388) 129/129 全部通过。
