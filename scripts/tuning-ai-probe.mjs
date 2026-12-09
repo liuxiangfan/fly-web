@@ -10,7 +10,7 @@ import { cleanupArtifactDir, testArtifactTempDir } from "./test-artifacts.mjs";
 
 const KEY = "stage2-secret-key";
 const LATE_MARKER = "来自旧数据的迟到建议";
-const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const dist = fileURLToPath(new URL("../dist-desktop", import.meta.url));
 const shotDir = "D:/test-artifacts/quaternion-attitude/visual/tuning-stage2";
 mkdirSync(shotDir, { recursive: true });
 const freePort = () => new Promise((resolve, reject) => {

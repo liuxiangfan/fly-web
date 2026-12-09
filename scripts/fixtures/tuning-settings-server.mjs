@@ -30,7 +30,7 @@ const upstream = createServer(async (req, res) => {
 });
 await new Promise((resolveListen, reject) => { upstream.once("error", reject); upstream.listen(upstreamPort, "127.0.0.1", resolveListen); });
 const { server } = createTuningAiServer({
-  dist: resolve("dist"), port, upstreamBase: "", model: "", timeoutMs: 3000,
+  dist: resolve("dist-desktop"), port, upstreamBase: "", model: "", timeoutMs: 3000,
   fetchImpl: (url, init) => {
     if (new URL(url).origin !== upstreamOrigin) throw new Error("fixture_upstream_only");
     return fetch(url, { ...init, redirect: "error" });

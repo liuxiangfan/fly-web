@@ -1,4 +1,5 @@
 /** 调参工作台的宿主装配：只在按需打开时加载，避免把配置/读回逻辑静态塞进主包。 */
+import "./tuning.css";
 import { mountTuningPanel, type TuningPanelApi } from "./tuning-panel";
 import { quantizeSliderValue } from "../core/archive-ui";
 import type { ExperimentConfig } from "../core/experiment-config";

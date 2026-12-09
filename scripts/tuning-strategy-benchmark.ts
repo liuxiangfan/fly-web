@@ -352,7 +352,7 @@ export async function runBenchmark(options: {
 
 function identity() {
   const source = sourceDigest(root);
-  const build = readProvenance(join(root, "dist"));
+  const build = readProvenance(join(root, "dist-desktop"));
   const instrumentFiles = ["scripts/tuning-strategy-benchmark.ts", "scripts/fixtures/kalman-robustness.ts",
     "scripts/tuning-ai-server.mjs", "scripts/test-artifacts.mjs"];
   return { source, commit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),

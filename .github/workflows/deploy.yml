@@ -55,6 +55,12 @@ jobs:
       - name: Dist budget
         run: npm run budget
 
+      - name: Build desktop
+        run: npm run build:desktop
+
+      - name: Web and desktop artifact boundaries
+        run: npm run build:targets-check
+
       # 说明：**完整的 107 项浏览器套件不放在部署闸门里**。
       # 原因（本轮实测）：windows-latest 只有 2 vCPU，软件 WebGL 下"同一个浏览器进程开第二个 WebGL 页面"
       # 可以超过 180 s——这不是产品缺陷，是容量；把它当部署闸门会让每次部署都红，红灯就失去意义。

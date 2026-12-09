@@ -1,0 +1,31 @@
+{
+  "appId": "org.quaternion.attitude",
+  "productName": "Quaternion Attitude",
+  "asar": true,
+  "npmRebuild": false,
+  "directories": { "output": "release-desktop" },
+  "files": [
+    "desktop/main.mjs",
+    "desktop/host.mjs",
+    "desktop/profile-store.mjs",
+    "desktop/preload.cjs",
+    "scripts/tuning-ai-server.mjs",
+    "dist-desktop/**/*",
+    "package.json",
+    "!**/node_modules/**"
+  ],
+  "extraMetadata": { "main": "desktop/main.mjs" },
+  "win": {
+    "target": [
+      { "target": "portable", "arch": ["x64"] },
+      { "target": "nsis", "arch": ["x64"] }
+    ]
+  },
+  "portable": { "artifactName": "Quaternion-Attitude-${version}-win-${arch}-portable.${ext}" },
+  "nsis": {
+    "artifactName": "Quaternion-Attitude-${version}-win-${arch}-setup.${ext}",
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "perMachine": false
+  }
+}

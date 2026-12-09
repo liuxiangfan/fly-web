@@ -1,4 +1,5 @@
 // 互补 α 本地仿真回归：不启动代理、不发送 AI；日志与 AI 扩展由 source 探针验收。
+// 静态预览：npm run build:desktop && npm run preview -- --mode desktop --port 4174。
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -8,8 +9,8 @@ import { readProvenance } from "./build-provenance.mjs";
 import { fetchServedProvenance, identityProblems } from "./served-build.mjs";
 import { cleanupArtifactDir, testArtifactTempDir } from "./test-artifacts.mjs";
 
-const url = process.env.TUNING_PROBE_URL ?? "http://localhost:4173/";
-const distDir = fileURLToPath(new URL("../dist", import.meta.url));
+const url = process.env.TUNING_PROBE_URL ?? "http://localhost:4174/";
+const distDir = fileURLToPath(new URL("../dist-desktop", import.meta.url));
 const served = await fetchServedProvenance(url);
 assert.deepEqual(identityProblems({ localProvenance: readProvenance(distDir), served, distDir }), []);
 const profile = testArtifactTempDir("smoke", "tuning-alpha-");

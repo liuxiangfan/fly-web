@@ -49,6 +49,10 @@ jobs:
         run: npm run build
       - name: Bundle budget
         run: npm run budget
+      - name: Build desktop
+        run: npm run build:desktop
+      - name: Web and desktop artifact boundaries
+        run: npm run build:targets-check
       - name: Doc benchmark recompute
         run: npx tsx scripts/doccheck.ts --recompute
 

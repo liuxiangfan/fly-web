@@ -20,6 +20,19 @@ const listen = (server, port = 0) => new Promise((resolve, reject) => {
   server.listen(port, "127.0.0.1", () => resolve(server.address().port));
 });
 const close = server => new Promise(resolve => server.close(() => resolve()));
+const freeFixturePort = async () => {
+  // 旧 GUI fixture 固定使用 port+1；两端口都试绑，避免 Windows 保留区中的相邻端口。
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const page = createServer(), upstream = createServer();
+    try {
+      const port = await listen(page);
+      if (port < 65535) { await listen(upstream, port + 1); return port; }
+    } catch (error) {
+      if (!["EACCES", "EADDRINUSE"].includes(error.code)) throw error;
+    } finally { await close(page); await close(upstream); }
+  }
+  throw new Error("未找到可用的 fixture 相邻端口");
+};
 let summaryId = 0;
 const summaryTextOf = (estimator = "mahony", source = "simulation") => {
   const ranges = { mahony: { kp: [0, 100], ki: [0, 100] }, madg: { beta: [0.01, 1] },
@@ -54,6 +67,13 @@ const postAi = (proxy, action, payload = {}, headers = {}) => fetch(`${proxy.bas
 const getSession = async proxy => (await fetch(`${proxy.base}/api/ai/session`, { headers: { origin: proxy.base } })).json();
 async function saveConfig(proxy, payload) {
   const response = await postAi(proxy, "config", payload);
+  assert.equal(response.status, 200);
+  const session = await response.json();
+  proxy.headers["x-tuning-session"] = session.token;
+  return session;
+}
+async function changeProfile(proxy, action, id) {
+  const response = await postAi(proxy, "profiles", { action, id });
   assert.equal(response.status, 200);
   const session = await response.json();
   proxy.headers["x-tuning-session"] = session.token;
@@ -97,7 +117,8 @@ test("本机会话：每实例独立令牌、只读零上游请求，页面 GET/
     assert.equal(session.hasKey, false); assert.equal(session.revision, 0); assert.equal(session.tested, false);
     assert.equal(session.model, null); assert.equal(session.upstreamHost, null);
     assert.match(session.token, /^[a-f0-9]{64}$/); assert.notEqual(session.token, other.token);
-    assert.deepEqual(session.capabilities, { settings: true, test: true });
+    assert.deepEqual(session.capabilities, { settings: true, test: true, profiles: true });
+    assert.deepEqual(session.profiles, []); assert.equal(session.activeProfileId, null); assert.equal(session.persistence, "session");
     assert.deepEqual(await getSession(first), session);
     await expectFailure(await postAi(second, "test", {}, { "x-tuning-session": session.token }), 403, "session", false);
     await expectFailure(await postAi(first, "test"), 503, "upstream_not_configured", false);
@@ -110,6 +131,63 @@ test("本机会话：每实例独立令牌、只读零上游请求，页面 GET/
     }
     assert.equal(calls, 0);
   } finally { await close(first.server); await close(second.server); }
+});
+
+test("桌面认证：非法注入令牌拒绝启动，不降级成开发代理", () => {
+  for (const desktopApiToken of [null, "", "a".repeat(63), "a".repeat(65), "g".repeat(64)]) {
+    assert.throws(() => createTuningAiServer({ desktopApiToken }), {
+      name: "TypeError", message: "桌面代理认证令牌配置无效。",
+    });
+  }
+});
+
+test("桌面认证：覆盖全部 AI 路由，独立于会话且不回传或转发桌面令牌", async () => {
+  const desktopApiToken = "a1".repeat(32), apiKey = "fictional-desktop-key", calls = [];
+  const proxy = await proxyFixture({ desktopApiToken, apiKey,
+    dist: fileURLToPath(new URL("..", import.meta.url)),
+    fetchImpl: async (url, init) => {
+      calls.push({ url: url.href, headers: init.headers, body: init.body });
+      return new Response(testEnvelope());
+    } });
+  const auth = { "x-quat-desktop-auth": desktopApiToken };
+  const read = (route, headers = {}) => fetch(`${proxy.base}/api/ai/${route}`, { headers: { ...proxy.headers, ...headers } });
+  const denied = { error: "desktop_auth", message: "桌面代理认证失败，请从桌面应用内操作。", forwarded: false };
+  try {
+    const page = await fetch(proxy.base);
+    assert.equal(page.status, 200);
+    assert.equal((await page.text()).includes(desktopApiToken), false);
+    const sessionResponse = await read("session", auth);
+    assert.equal(sessionResponse.status, 200);
+    assert.equal(sessionResponse.headers.has("x-quat-desktop-auth"), false);
+    const session = await sessionResponse.json();
+    assert.equal(session.token, proxy.headers["x-tuning-session"]);
+    assert.notEqual(session.token, desktopApiToken);
+    assert.equal(session.hasKey, true);
+    for (const secret of [desktopApiToken, apiKey]) assert.equal(JSON.stringify(session).includes(secret), false);
+
+    const mutations = [["config", { baseUrl: session.baseUrl, model: "not-saved" }],
+      ["profiles", { action: "delete", id: session.activeProfileId }], ["test", {}],
+      ["advise", JSON.parse(summaryBody(summaryTextOf()))]];
+    for (const headers of [{}, { "x-quat-desktop-auth": "b".repeat(64) },
+      { "x-quat-desktop-auth": desktopApiToken.slice(1) }, { "x-quat-desktop-auth": session.token }]) {
+      for (const route of ["session", "future-route"]) {
+        assert.deepEqual(await expectFailure(await read(route, headers), 403, "desktop_auth", false), denied);
+      }
+      for (const [route, payload] of mutations) {
+        assert.deepEqual(await expectFailure(await postAi(proxy, route, payload, headers), 403, "desktop_auth", false), denied);
+      }
+    }
+    await expectFailure(await postAi(proxy, "test", {}, { ...auth, "x-tuning-session": "" }), 403, "session", false);
+    assert.deepEqual(await (await read("session", auth)).json(), session);
+    assert.equal(calls.length, 0);
+
+    const tested = await postAi(proxy, "test", {}, auth);
+    assert.equal(tested.status, 200);
+    assert.equal((await tested.text()).includes(desktopApiToken), false);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].headers, { "content-type": "application/json", authorization: `Bearer ${apiKey}` });
+    assert.equal(JSON.stringify(calls).includes(desktopApiToken), false);
+  } finally { await proxy.close(); }
 });
 
 test("进程内配置：保存不调用上游，Key 保留/清除/替换，完整地址只追加一次接口", async () => {
@@ -126,7 +204,8 @@ test("进程内配置：保存不调用上游，Key 保留/清除/替换，完�
   const proxy = await proxyFixture({ upstreamBase: "", model: "", apiKey: "startup-secret" });
   try {
     const initial = await getSession(proxy);
-    const saved = await saveConfig(proxy, { baseUrl: `${baseUrl}/chat/completions///`, model: " fake-one " });
+    assert.equal(initial.hasKey, false, "未关联到配置的启动 Key 不得继承给新配置");
+    const saved = await saveConfig(proxy, { baseUrl: `${baseUrl}/chat/completions///`, model: " fake-one ", apiKey: "startup-secret" });
     assert.equal(saved.baseUrl, baseUrl); assert.equal(saved.model, "fake-one");
     assert.equal(saved.hasKey, true); assert.equal(saved.revision, 1); assert.equal(saved.tested, false);
     assert.notEqual(saved.token, initial.token); assert.equal(saved.configured, true);
@@ -135,15 +214,15 @@ test("进程内配置：保存不调用上游，Key 保留/清除/替换，完�
     assert.equal(requests[0].url, "/v1/chat/completions");
     assert.equal(requests[0].authorization, "Bearer startup-secret");
     const unchanged = await saveConfig(proxy, { baseUrl: `${baseUrl}///`, model: "fake-one" });
-    assert.equal(unchanged.revision, 1); assert.equal(unchanged.tested, true);
+    assert.equal(unchanged.revision, 2); assert.equal(unchanged.tested, false);
     assert.notEqual(unchanged.token, saved.token); assert.equal(requests.length, 1);
     await expectFailure(await postAi(proxy, "test", {}, { "x-tuning-session": saved.token }), 403, "session", false);
     const cleared = await saveConfig(proxy, { baseUrl, model: "fake-two", apiKey: "" });
-    assert.equal(cleared.hasKey, false); assert.equal(cleared.revision, 2); assert.equal(cleared.tested, false);
+    assert.equal(cleared.hasKey, false); assert.equal(cleared.revision, 3); assert.equal(cleared.tested, false);
     assert.equal((await postAi(proxy, "test")).status, 200);
     assert.equal(requests[1].authorization, undefined); assert.equal(requests[1].body.model, "fake-two");
     const replaced = await saveConfig(proxy, { baseUrl: baseUrl.replace("/v1", "/v2"), model: "fake-two", apiKey: "replacement-secret" });
-    assert.equal(replaced.hasKey, true); assert.equal(replaced.revision, 3); assert.equal(replaced.tested, false);
+    assert.equal(replaced.hasKey, true); assert.equal(replaced.revision, 4); assert.equal(replaced.tested, false);
     assert.equal((await postAi(proxy, "test")).status, 200);
     assert.equal(requests[2].url, "/v2/chat/completions");
     assert.equal(requests[2].authorization, "Bearer replacement-secret");
@@ -151,6 +230,229 @@ test("进程内配置：保存不调用上游，Key 保留/清除/替换，完�
       assert.doesNotMatch(JSON.stringify(value), /startup-secret|replacement-secret|apiKey/);
     }
   } finally { await close(proxy.server); await close(upstream); }
+});
+
+test("配置 Key 绑定规范 API 根：拒绝隐式换址，不落盘或改变会话，显式替换和清除仍可保存", async () => {
+  const original = { baseUrl: "https://key-binding.invalid/v1", model: "fake-one", name: "Original" };
+  const sameHost = "https://key-binding.invalid/v2", otherHost = "https://other-binding.invalid/v1";
+  const oldKey = "fictional-original-key", newKey = "fictional-replacement-key";
+  const saves = [], calls = [];
+  const proxy = await proxyFixture({ upstreamBase: "", model: "",
+    store: { persistence: "encrypted", async save(state) { saves.push(structuredClone(state)); } },
+    fetchImpl: async (url, init) => {
+      calls.push({ url: url.href, authorization: init.headers.authorization });
+      return new Response(testEnvelope());
+    } });
+  try {
+    await saveConfig(proxy, { ...original, apiKey: oldKey });
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    const initial = await getSession(proxy), stored = structuredClone(saves[0]);
+    assert.equal(initial.tested, true);
+    for (const baseUrl of [sameHost, otherHost]) {
+      const failed = await expectFailure(await postAi(proxy, "config", { ...original, baseUrl, model: "not-saved", name: "Not saved" }),
+        400, "base_url_key_required", false);
+      assert.deepEqual(failed, { error: "base_url_key_required",
+        message: "API 根地址已更改，请重新填写 API Key，或明确清除已保存的密钥。", forwarded: false });
+      assert.deepEqual(await getSession(proxy), initial);
+      assert.deepEqual(saves, [stored]);
+      assert.equal(calls.length, 1);
+    }
+
+    const modelChanged = await saveConfig(proxy, { ...original, baseUrl: `${original.baseUrl}///`, model: "fake-two" });
+    assert.equal(modelChanged.baseUrl, original.baseUrl);
+    assert.equal(modelChanged.model, "fake-two");
+    assert.equal(modelChanged.hasKey, true);
+    const renamed = await saveConfig(proxy, { ...original, baseUrl: `${original.baseUrl}/chat/completions///`,
+      model: modelChanged.model, name: "Renamed" });
+    assert.equal(renamed.baseUrl, original.baseUrl);
+    assert.equal(renamed.profiles[0].name, "Renamed");
+    assert.equal(renamed.hasKey, true);
+
+    const replaced = await saveConfig(proxy, { ...original, baseUrl: sameHost, apiKey: newKey });
+    assert.equal(replaced.baseUrl, sameHost); assert.equal(replaced.hasKey, true);
+    assert.equal(calls.length, 1, "保存配置不得自动转发");
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    const cleared = await saveConfig(proxy, { ...original, baseUrl: otherHost, apiKey: "" });
+    assert.equal(cleared.baseUrl, otherHost); assert.equal(cleared.hasKey, false);
+    assert.equal(calls.length, 2);
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    assert.deepEqual(saves.map(state => state.profiles[0].apiKey), [oldKey, oldKey, oldKey, newKey, ""]);
+    assert.deepEqual(calls, [
+      { url: `${original.baseUrl}/chat/completions`, authorization: `Bearer ${oldKey}` },
+      { url: `${sameHost}/chat/completions`, authorization: `Bearer ${newKey}` },
+      { url: `${otherHost}/chat/completions`, authorization: undefined },
+    ]);
+  } finally { await proxy.close(); }
+});
+
+test("命名配置：两服务 Key 隔离、手填模型、选择/删除完整会话，所有配置 mutation 撤销确认", async () => {
+  const calls = [];
+  const proxy = await proxyFixture({ upstreamBase: "", model: "", apiKey: "unattached-secret", fetchImpl: async (url, init) => {
+    calls.push({ url: url.href, key: init.headers.authorization, model: JSON.parse(init.body).model });
+    return new Response(testEnvelope());
+  } });
+  const alpha = { baseUrl: "https://alpha.invalid/v1", model: "manual-model", name: " Alpha ", models: [" common-a ", "common-b", "common-a"] };
+  const beta = { baseUrl: "https://beta.invalid/v2", model: "beta-model", name: "Beta", models: [] };
+  try {
+    const a = await saveConfig(proxy, { ...alpha, apiKey: "alpha-secret" });
+    const aId = a.activeProfileId;
+    assert.equal(a.profiles[0].name, "Alpha"); assert.deepEqual(a.profiles[0].models, ["common-a", "common-b"]);
+    assert.equal(calls.length, 0);
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    const b = await saveConfig(proxy, { ...beta, profileId: null });
+    const bId = b.activeProfileId;
+    assert.notEqual(aId, bId); assert.equal(b.hasKey, false); assert.equal(b.revision, a.revision + 1); assert.equal(b.tested, false);
+    assert.equal(calls.length, 1, "新建不自动请求上游或模型列表");
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    await saveConfig(proxy, { ...beta, apiKey: "beta-secret" });
+    const updatedA = await saveConfig(proxy, { ...alpha, profileId: aId });
+    assert.equal(updatedA.activeProfileId, aId); assert.equal(updatedA.hasKey, true);
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    const selectedB = await changeProfile(proxy, "select", bId);
+    assert.equal(selectedB.tested, false); assert.equal(selectedB.revision, updatedA.revision + 1);
+    assert.notEqual(selectedB.token, updatedA.token);
+    await expectFailure(await postAi(proxy, "test", {}, { "x-tuning-session": updatedA.token }), 403, "session", false);
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    assert.deepEqual(calls, [
+      { url: "https://alpha.invalid/v1/chat/completions", key: "Bearer alpha-secret", model: "manual-model" },
+      { url: "https://beta.invalid/v2/chat/completions", key: undefined, model: "beta-model" },
+      { url: "https://alpha.invalid/v1/chat/completions", key: "Bearer alpha-secret", model: "manual-model" },
+      { url: "https://beta.invalid/v2/chat/completions", key: "Bearer beta-secret", model: "beta-model" },
+    ]);
+    const again = await changeProfile(proxy, "select", bId);
+    assert.equal(again.tested, false); assert.equal(again.revision, selectedB.revision + 1); assert.notEqual(again.token, selectedB.token);
+    const remaining = await changeProfile(proxy, "delete", bId);
+    assert.equal(remaining.activeProfileId, aId); assert.equal(remaining.hasKey, true); assert.equal(remaining.profiles.length, 1);
+    const empty = await changeProfile(proxy, "delete", aId);
+    assert.deepEqual(empty.profiles, []); assert.equal(empty.activeProfileId, null);
+    assert.equal(empty.configured, false); assert.equal(empty.model, null); assert.equal(empty.baseUrl, ""); assert.equal(empty.hasKey, false);
+    await expectFailure(await postAi(proxy, "profiles", { action: "delete", id: aId }), 400, "profile_not_found", false);
+    for (const value of [a, b, updatedA, selectedB, again, remaining, empty]) {
+      assert.doesNotMatch(JSON.stringify(value), /alpha-secret|beta-secret|unattached-secret|apiKey/);
+      for (const profile of value.profiles) assert.deepEqual(Object.keys(profile).sort(), ["baseUrl", "hasKey", "id", "model", "models", "name"]);
+    }
+    assert.equal(calls.length, 4);
+  } finally { await proxy.close(); }
+});
+
+test("配置边界：重名、名称/模型限长、20组上限、非法操作均不修改内存或出站", async () => {
+  let calls = 0;
+  const proxy = await proxyFixture({ upstreamBase: "", model: "", fetchImpl: async () => { calls++; throw new Error("unexpected outbound"); } });
+  const config = { baseUrl: "https://never-contact.invalid/v1", model: "handwritten", name: "Alpha" };
+  try {
+    const initial = await saveConfig(proxy, config);
+    for (const [patch, error] of [
+      [{ profileId: null, name: " alpha " }, "duplicate_name"], [{ profileId: "missing" }, "profile_not_found"],
+      ...[{}, [], 123, ""].map(profileId => [{ profileId }, "bad_config"]),
+      ...["", "  ", null, 12, "a\nb", "x".repeat(81)].map(name => [{ name }, "bad_name"]),
+      ...[null, "one", [12], [""], ["bad\nmodel"], ["x".repeat(201)], Array(21).fill("valid")].map(models => [{ models }, "bad_models"]),
+    ]) {
+      await expectFailure(await postAi(proxy, "config", { ...config, ...patch }), 400, error, false);
+      assert.deepEqual(await getSession(proxy), initial);
+    }
+    for (const payload of [null, {}, [], { action: "select" }, { action: "unknown", id: initial.activeProfileId },
+      { action: "select", id: 12 }, { action: "delete", id: initial.activeProfileId, extra: true }]) {
+      await expectFailure(await postAi(proxy, "profiles", payload), 400, "bad_profile", false);
+      assert.deepEqual(await getSession(proxy), initial);
+    }
+    await expectFailure(await postAi(proxy, "profiles", { action: "select", id: "missing" }), 400, "profile_not_found", false);
+    await expectFailure(await fetch(`${proxy.base}/api/ai/profiles`, { headers: proxy.headers }), 405, "method", false);
+    for (let i = 1; i < 20; i++) await saveConfig(proxy, { ...config, profileId: null, name: String(i) });
+    const full = await getSession(proxy);
+    await expectFailure(await postAi(proxy, "config", { ...config, profileId: null, name: "overflow" }), 400, "profile_limit", false);
+    assert.deepEqual(await getSession(proxy), full);
+    const edited = await saveConfig(proxy, { ...config, name: "x".repeat(80), model: "m".repeat(200), models: Array.from({ length: 20 }, (_, i) => `m-${i}`) });
+    assert.equal(edited.profiles.length, 20); assert.equal(edited.profiles.at(-1).models.length, 20);
+    assert.equal(calls, 0);
+  } finally { await proxy.close(); }
+});
+
+test("保存锁：异步落盘期间只读旧会话，配置/选择/删除/测试/建议互斥，迟到旧令牌拒绝", async () => {
+  let entered, release, stored, calls = 0;
+  const started = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const store = { persistence: "encrypted", async save(state) { entered(); await gate; stored = structuredClone(state); } };
+  const proxy = await proxyFixture({ store, fetchImpl: async () => { calls++; return new Response(suggestionEnvelope()); } });
+  let client;
+  try {
+    const initial = await getSession(proxy), text = summaryTextOf();
+    const body = JSON.stringify({ action: "delete", id: initial.activeProfileId });
+    const enteredBody = new Promise(resolve => proxy.server.once("request", resolve));
+    const late = new Promise((resolve, reject) => {
+      client = request(`${proxy.base}/api/ai/profiles`, { method: "POST", headers: proxy.headers }, res => {
+        let text = ""; res.on("data", chunk => { text += chunk; });
+        res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(text) }));
+      });
+      client.on("error", reject); client.write(body.slice(0, 1));
+    });
+    await enteredBody;
+    const saving = postAi(proxy, "config", { baseUrl: "https://new.invalid/v1", model: "new-model" });
+    await started;
+    assert.deepEqual(await getSession(proxy), initial); assert.equal(stored, undefined);
+    await expectFailure(await postAi(proxy, "config", { baseUrl: "https://other.invalid", model: "other" }), 409, "busy", false);
+    for (const action of ["select", "delete"]) await expectFailure(await postAi(proxy, "profiles", { action, id: initial.activeProfileId }), 409, "busy", false);
+    await expectFailure(await postAi(proxy, "test"), 429, "busy", false);
+    await expectFailure(await proxy.send(text), 429, "busy", false);
+    release();
+    const result = await saving; assert.equal(result.status, 200);
+    const saved = await result.json(); proxy.headers["x-tuning-session"] = saved.token;
+    assert.equal(saved.model, "new-model"); assert.equal(saved.revision, initial.revision + 1);
+    assert.equal(stored.profiles[0].model, "new-model"); assert.equal(calls, 0);
+    client.end(body.slice(1));
+    const stale = await late; assert.equal(stale.status, 403); assert.equal(stale.body.error, "session");
+    assert.deepEqual(await getSession(proxy), saved);
+    assert.equal((await proxy.send(text)).status, 200, "busy 不消耗摘要"); assert.equal(calls, 1);
+  } finally { release(); client?.destroy(); await proxy.close(); }
+});
+
+test("保存失败：配置/选择/删除保持配置、Key、token、revision及测试结论；错误固定脱敏且可显式重试", async () => {
+  let failing = false, stored, calls = 0;
+  const store = { persistence: "encrypted", async save(state) {
+    if (failing) throw new Error("private-path alpha-secret");
+    stored = structuredClone(state);
+  } };
+  const proxy = await proxyFixture({ upstreamBase: "", model: "", store, fetchImpl: async (_url, init) => {
+    calls++; assert.equal(init.headers.authorization, "Bearer beta-secret"); return new Response(testEnvelope());
+  } });
+  const config = { baseUrl: "https://alpha.invalid/v1", model: "a", name: "Alpha", apiKey: "alpha-secret" };
+  try {
+    const a = await saveConfig(proxy, config);
+    const b = await saveConfig(proxy, { ...config, name: "Beta", model: "b", profileId: null, apiKey: "beta-secret" });
+    assert.equal((await postAi(proxy, "test")).status, 200);
+    const initial = await getSession(proxy), disk = structuredClone(stored);
+    failing = true;
+    for (const [action, payload] of [["config", { ...config, profileId: b.activeProfileId, name: "Changed" }],
+      ["profiles", { action: "select", id: a.activeProfileId }], ["profiles", { action: "delete", id: b.activeProfileId }]]) {
+      const failed = await expectFailure(await postAi(proxy, action, payload), 503, "storage_failed", false);
+      assert.doesNotMatch(JSON.stringify(failed), /private-path|alpha-secret|beta-secret/);
+      const after = await getSession(proxy), { storageError, ...rest } = after;
+      assert.equal(typeof storageError, "string"); assert.deepEqual(rest, initial); assert.deepEqual(stored, disk);
+    }
+    assert.equal((await postAi(proxy, "test")).status, 200, "失败后仍只使用原活动配置的 Key");
+    failing = false;
+    const recovered = await changeProfile(proxy, "select", a.activeProfileId);
+    assert.equal(recovered.storageError, undefined); assert.equal(recovered.tested, false); assert.equal(recovered.revision, initial.revision + 1);
+    assert.equal(calls, 2);
+  } finally { await proxy.close(); }
+});
+
+test("摘要防重放：跨服务切换、删除并重建配置也不清空 seenHashes", async () => {
+  let calls = 0;
+  const proxy = await proxyFixture({ fetchImpl: async () => { calls++; return new Response(suggestionEnvelope()); } });
+  const text = summaryTextOf();
+  try {
+    assert.equal((await proxy.send(text)).status, 200);
+    const a = await getSession(proxy);
+    const b = await saveConfig(proxy, { baseUrl: "https://beta.invalid/v1", model: "beta", name: "Beta", profileId: null });
+    await expectFailure(await proxy.send(text), 409, "summary_replayed", false);
+    await changeProfile(proxy, "select", a.activeProfileId);
+    await expectFailure(await proxy.send(text), 409, "summary_replayed", false);
+    await changeProfile(proxy, "delete", a.activeProfileId);
+    await changeProfile(proxy, "delete", b.activeProfileId);
+    await saveConfig(proxy, { baseUrl: "https://new.invalid/v1", model: "new" });
+    await expectFailure(await proxy.send(text), 409, "summary_replayed", false);
+    assert.equal(calls, 1);
+  } finally { await proxy.close(); }
 });
 
 test("Key 空白回环反例：启动与保存统一去空白，HTTP 有效 Key 回显仍被隐藏", async () => {
@@ -179,7 +481,7 @@ test("Key 空白回环反例：启动与保存统一去空白，HTTP 有效 Key 
     }
     const saved = await getSession(proxy);
     const unchanged = await saveConfig(proxy, { baseUrl, model: "fake", apiKey: `  ${keys[1]} ` });
-    assert.equal(unchanged.revision, saved.revision);
+    assert.equal(unchanged.revision, saved.revision + 1);
     assert.equal(unchanged.hasKey, true);
     const cleared = await saveConfig(proxy, { baseUrl, model: "fake", apiKey: "   " });
     assert.equal(cleared.hasKey, false);
@@ -216,7 +518,7 @@ test("Key 截断回环反例：解码后先脱敏再 trim/截至500，转义与�
 });
 
 test("fixture 出站反例：只调用自身假上游精确 origin，其他 HTTPS/端口/主机在 fetch 前拒绝", { timeout: 15000 }, async () => {
-  const port = await freePort(), upstreamOrigin = `http://127.0.0.1:${port + 1}`;
+  const port = await freeFixturePort(), upstreamOrigin = `http://127.0.0.1:${port + 1}`;
   const fixtureUrl = new URL("./fixtures/tuning-settings-server.mjs", import.meta.url).href;
   const fetchOrigins = [];
   // 即使 fixture 回归，也在真正联网前拦住所有非自身目标；IPC 记录检测的是 fetch 调用而非网络失败。
@@ -251,7 +553,7 @@ test("fixture 出站反例：只调用自身假上游精确 origin，其他 HTTP
     for (const baseUrl of ["https://fixture-external.invalid/v1", `${base}/v1`,
       `http://localhost:${port + 1}/v1`, `https://127.0.0.1:${port + 1}/v1`,
       `https://127.0.0.1.fixture-external.invalid:${port + 1}/v1`]) {
-      await saveConfig(proxy, { baseUrl, model: "fixture-ok" });
+      await saveConfig(proxy, { baseUrl, model: "fixture-ok", apiKey: "" });
       for (const [action, payload] of [["test", {}], ["advise", JSON.parse(summaryBody(summaryTextOf()))]]) {
         await expectFailure(await postAi(proxy, action, payload), 502, "upstream_unreachable", true);
       }
@@ -290,7 +592,7 @@ test("所有 mutation：Host/Origin/会话/JSON MIME 与请求体限制一致，
   let calls = 0;
   const proxy = await proxyFixture({ fetchImpl: async () => { calls++; return new Response(testEnvelope()); } });
   try {
-    for (const action of ["config", "test", "advise"]) {
+    for (const action of ["config", "profiles", "test", "advise"]) {
       await expectFailure(await postAi(proxy, action, {}, { origin: "https://evil.example" }), 403, "bad_origin", false);
       await expectFailure(await postAi(proxy, action, {}, { "x-tuning-session": "wrong" }), 403, "session", false);
       for (const contentType of ["text/plain", "application/jsonp", "application/json-extra", ""]) {
@@ -454,9 +756,10 @@ test("配置竞态：慢请求读完 body 后重查令牌，config/test/advise �
   const config = { baseUrl: "http://127.0.0.1:1/v1", model: "fake" };
   let client;
   try {
-    for (const action of ["config", "test", "advise"]) {
+    for (const action of ["config", "profiles", "test", "advise"]) {
       const body = action === "config" ? JSON.stringify({ ...config, model: "stale-model" })
-        : action === "test" ? "{}" : summaryBody(summaryTextOf());
+        : action === "profiles" ? JSON.stringify({ action: "select", id: (await getSession(proxy)).activeProfileId })
+          : action === "test" ? "{}" : summaryBody(summaryTextOf());
       const entered = new Promise(resolve => proxy.server.once("request", resolve));
       const response = new Promise((resolve, reject) => {
         client = request(`${proxy.base}/api/ai/${action}`, { method: "POST", headers: proxy.headers }, res => {
@@ -491,6 +794,7 @@ test("单在途跨端点：测试/建议互斥，配置 409 busy，不旋转令�
     const initial = await getSession(proxy), testing = postAi(proxy, "test");
     await started;
     await expectFailure(await postAi(proxy, "config", config), 409, "busy", false);
+    for (const action of ["select", "delete"]) await expectFailure(await postAi(proxy, "profiles", { action, id: initial.activeProfileId }), 409, "busy", false);
     await expectFailure(await postAi(proxy, "test"), 429, "busy", false);
     await expectFailure(await proxy.send(text), 429, "busy", false);
     assert.deepEqual(await getSession(proxy), initial);
@@ -499,6 +803,7 @@ test("单在途跨端点：测试/建议互斥，配置 409 busy，不旋转令�
     const advising = proxy.send(text);
     await started;
     await expectFailure(await postAi(proxy, "config", config), 409, "busy", false);
+    for (const action of ["select", "delete"]) await expectFailure(await postAi(proxy, "profiles", { action, id: initial.activeProfileId }), 409, "busy", false);
     await expectFailure(await postAi(proxy, "test"), 429, "busy", false);
     await expectFailure(await proxy.send(), 429, "busy", false);
     release();
@@ -527,11 +832,11 @@ test("失败恢复：失败摘要在改模型/换Key/相同保存后仍不重放
     const saved = await saveConfig(proxy, config);
     await expectFailure(await proxy.send(text), 409, "summary_replayed", false);
     const unchanged = await saveConfig(proxy, config);
-    assert.equal(unchanged.revision, saved.revision); assert.notEqual(unchanged.token, saved.token);
+    assert.equal(unchanged.revision, saved.revision + 1); assert.notEqual(unchanged.token, saved.token);
     await expectFailure(await proxy.send(text), 409, "summary_replayed", false);
     failUpstream = false;
     const result = await (await proxy.send()).json();
-    assert.equal(result.revision, 1); assert.equal(result.model, "fixed-model"); assert.equal(calls, 2);
+    assert.equal(result.revision, 2); assert.equal(result.model, "fixed-model"); assert.equal(calls, 2);
     assert.equal((await getSession(proxy)).tested, false, "只有显式连接测试更新测试结论");
   } finally { await close(proxy.server); }
 });

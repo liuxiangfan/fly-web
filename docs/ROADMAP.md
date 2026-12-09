@@ -1,12 +1,14 @@
 # 软件优化路线图
 
-> 更新：2026-11-19（第五次结构减重与复核闭环；保留 84/100 暂定）
-> 范围：当前软件实施、测试与发布复核。
-> 旧版评分、旧 SW-07 跨平台状态及历史任务书不再作为当前待办；历史见 [`QUALITY-AUDIT-HISTORY.md`](QUALITY-AUDIT-HISTORY.md)。
-> 最新教学扩展复核及本轮实施状态：[`TEACHING-REVIEW-FIFTH-2026-11-19.md`](TEACHING-REVIEW-FIFTH-2026-11-19.md)。当前候选 `sourceDigest=e90fe931c33d53fad2455d2650adcd92`、`buildId=e90fe931c33d-f56a3da77a48a479`、`sourceFiles=125`；7 条新 current 证据三层绑定通过。
-> **具体方法统一放在 [纯软件优化实施方案](SOFTWARE-IMPROVEMENT-PLAN.md)**；本页只管理当前顺序、依赖和状态。
+> **当前桌面主线（2026-12-08）**：[Windows 桌面专属调参工作台实施计划](DESKTOP-TUNING-PLAN.md)，初版本地交付完成，命名服务／模型列表／加密保存扩展见 §5.4；未发布。实现、包路径和验收边界以该计划执行登记为准。
 
-## 当前待办
+> 历史更新：2026-11-19（第五次结构减重与复核闭环；保留 84/100 暂定，以下含后续回填）
+> 历史范围：当时的软件实施、测试与发布复核。
+> 旧版评分、旧 SW-07 跨平台状态及历史任务书不再作为当时待办；历史见 [`QUALITY-AUDIT-HISTORY.md`](QUALITY-AUDIT-HISTORY.md)。
+> 历史教学扩展复核及实施状态（2026-11-19）：[`TEACHING-REVIEW-FIFTH-2026-11-19.md`](TEACHING-REVIEW-FIFTH-2026-11-19.md)。当时候选 `sourceDigest=e90fe931c33d53fad2455d2650adcd92`、`buildId=e90fe931c33d-f56a3da77a48a479`、`sourceFiles=125`；7 条新 current 证据三层绑定通过。
+> **该历史阶段的具体方法见 [纯软件优化实施方案](SOFTWARE-IMPROVEMENT-PLAN.md)**；以下保留当时顺序、依赖和状态。
+
+## 历史待办（2026-11-19 阶段，含后续回填）
 
 SW-01～SW-08、SW-10 已实施并有常驻反例；SW-09、SW-11、SW-12 部分实施。逐项落地内容与**仍未完成**的事，
 以 [`PROJECT-STATE.md`](PROJECT-STATE.md) 的「软件工单实施状态」表为准（本节不再复述，避免两处漂移）。
@@ -28,7 +30,7 @@ SW-01～SW-08、SW-10 已实施并有常驻反例；SW-09、SW-11、SW-12 部分
 
 每项的触发输入、关键文件／符号、实施步骤、永久反例、定向命令和结案标准，见 [实施方案第3～14节](SOFTWARE-IMPROVEMENT-PLAN.md)。
 
-## 推荐实施顺序
+## 历史推荐实施顺序（2026-11-19）
 
 ### 第一批：余量整改已达，停止继续减重
 

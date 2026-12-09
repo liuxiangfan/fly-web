@@ -1,4 +1,5 @@
-// 既有同构建预览的布局/着色器探针：node scripts/tuning-layout-probe.mjs（默认 4173）。
+// 既有同构建桌面前端预览的布局/着色器探针：node scripts/tuning-layout-probe.mjs（默认 4174）。
+// 静态预览：npm run build:desktop && npm run preview -- --mode desktop --port 4174。
 // 不 build、不启动服务器、不请求 AI；只跑 World 合成 ESKF 物理参考选参/独立留出。
 // 仅准备阶段 importArchive 写配置；formal 后 evaluate 全只读，交互只用原生 GUI。
 import assert from "node:assert/strict";
@@ -14,8 +15,8 @@ import { captureIdentity, captureDriftProblems, fetchServedProvenance, identityP
 import { cleanupArtifactDir, testArtifactTempDir } from "./test-artifacts.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const distDir = fileURLToPath(new URL("../dist", import.meta.url));
-const url = process.env.TUNING_LAYOUT_URL ?? process.env.TUNING_PROBE_URL ?? "http://127.0.0.1:4173/";
+const distDir = fileURLToPath(new URL("../dist-desktop", import.meta.url));
+const url = process.env.TUNING_LAYOUT_URL ?? process.env.TUNING_PROBE_URL ?? "http://127.0.0.1:4174/";
 const evidence = testArtifactTempDir("visual", "tuning-layout-");
 const profile = testArtifactTempDir("smoke", "tuning-layout-");
 const fixtureRoot = join(evidence, "fixtures"), downloadRoot = join(evidence, "downloads");
