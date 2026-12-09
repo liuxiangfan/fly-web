@@ -28,7 +28,7 @@ const WORKER_ENTRIES = {
 } as const;
 type WorkerEntryName = keyof typeof WORKER_ENTRIES;
 
-function sharedWorkerUrls(): Plugin {
+function sharedWorkerUrls(desktop: boolean): Plugin {
   const refs = new Map<WorkerEntryName, string>();
   let command: "build" | "serve" = "build";
   return {
@@ -39,6 +39,7 @@ function sharedWorkerUrls(): Plugin {
     buildStart() {
       if (command !== "build") return;
       for (const [name, id] of Object.entries(WORKER_ENTRIES) as Array<[WorkerEntryName, string]>) {
+        if (name === "tuning" && !desktop) continue;
         refs.set(name, this.emitFile({ type: "chunk", id, name }));
       }
     },
@@ -89,15 +90,29 @@ const stamp = buildStamp();
  * 三个理由：① 应用代码（教学 UI/算法）改动频繁，three 版本稳定，拆开后
  * 浏览器缓存命中率更高；② 首屏并行下载；③ 单 chunk 体积告警只对 three 生效。
  */
-export default defineConfig({
-  preview: { port: 4173, strictPort: true },
+export default defineConfig(({ mode }) => {
+  const desktop = mode === "desktop";
+  return {
+  preview: { port: desktop ? 4174 : 4173, strictPort: true },
   // 注入成编译期常量：运行时不再读环境（Worker/离线包也一致）
   define: {
     __BUILD_COMMIT__: JSON.stringify(stamp.commit),
     __BUILD_TIME__: JSON.stringify(stamp.builtAt),
+    __DESKTOP__: JSON.stringify(desktop),
   },
   plugins: [
-    sharedWorkerUrls(),
+    sharedWorkerUrls(desktop),
+    {
+      name: "quat-platform-html",
+      transformIndexHtml: {
+        order: "pre",
+        handler(html) {
+          return desktop ? html : html
+            .replace(/\s*<button\b[^>]*id="btn-tuning-open"[^>]*>[\s\S]*?<\/button>/, "")
+            .replace(/\s*<dialog\b[^>]*id="tuning-workbench"[^>]*>[\s\S]*?<\/dialog>/, "");
+        },
+      },
+    },
     {
       // 只处理 Three 内置 shader；保留全部 token、预处理指令与循环展开边界。
       name: "compact-three-glsl",
@@ -166,11 +181,12 @@ export default defineConfig({
           });
           if (minified.code) writeFileSync(swPath, minified.code);
         }
-        writeProvenance(process.cwd(), outDir, { commit: stamp.commit, builtAt: stamp.builtAt });
+        writeProvenance(process.cwd(), outDir, { commit: stamp.commit, builtAt: stamp.builtAt, target: desktop ? "desktop" : "web" });
       },
     },
   ],
   build: {
+    outDir: desktop ? "dist-desktop" : "dist",
     // 懒加载 chunk 不应出现在首屏 modulepreload：Vite 默认会把入口的动态 import
     // 依赖也注入 <link rel=modulepreload>，等于提前下载整个教学 UI。
     modulePreload: {
@@ -327,4 +343,5 @@ export default defineConfig({
       },
     },
   },
+  };
 });

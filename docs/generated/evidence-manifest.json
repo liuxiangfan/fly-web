@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-07T09:46:31.892Z",
+  "generatedAt": "2026-12-09T09:35:49.035Z",
   "reviewCommit": "830e4e3786bcf4dddbada7514fed05a8fd3a83ad",
   "entries": [
     {
@@ -292,11 +292,11 @@
       "id": "size-current",
       "kind": "size-report",
       "path": "docs/generated/size-report.json",
-      "sha256": "7421298ddd6a72e096e0d66aad44de0d40bf10985849175aea28a3057adaade2",
-      "sourceCommit": "f0b8707e93dede6e5007f448ff85d12883717c15",
-      "sourceDigest": "3a5dd2152429e17481b65af567371f6e",
-      "distHash": "9cf8bf81c4737162",
-      "buildId": "3a5dd2152429-9cf8bf81c4737162",
+      "sha256": "5e7d8a0afd06864d1c5fa520ecbd25563f4774f475db95af4bd3672fcc8c634f",
+      "sourceCommit": "4f41e8803a92dc06e4575c28ec63718192120b3e",
+      "sourceDigest": "6ca7e7bb3cdc6d7a7ab95e2986d89d87",
+      "distHash": "1fb2c70ab131ac45",
+      "buildId": "6ca7e7bb3cdc-1fb2c70ab131ac45",
       "browserVersion": null,
       "runnerOs": "win32 x64",
       "result": "PASS",
@@ -305,7 +305,7 @@
       "current": true,
       "supersedes": [],
       "runs": null,
-      "notes": "本机采集（2026-12-07）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 size-report 的解析器复核。"
+      "notes": "本机采集（2026-12-09）：由 scripts/register-local-evidence.mjs 从报告正文读取事实后登记；同类型同平台的旧 current 已自动让位为历史观测。完整集合/判据由 size-report 的解析器复核。"
     },
     {
       "id": "stability-local-windows-a958b348",

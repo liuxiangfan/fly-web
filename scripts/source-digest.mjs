@@ -19,13 +19,13 @@ import { join } from "node:path";
 /**
  * 参与**构建**的路径白名单：摘要要回答的是「这份长稳/视觉证据对应哪一套**产品**代码」。
  *
- *  · 在：src/、public/、入口 index.html（内联着应用内文档，改它就是改产品）、构建配置与依赖锁。
+ *  · 在：src/、public/、desktop/、桌面复用的 scripts/tuning-ai-server.mjs、入口 index.html、构建配置与依赖锁。
  *  · 不在：docs/ 与 README（文档正文，不该让 600 s 的结论失效），
- *    以及 **scripts/**——那是量具，不是被测对象。量具自身的正确性由它自己的契约测试、
+ *    以及其余 **scripts/**——那是量具，不是被测对象。量具自身的正确性由它自己的契约测试、
  *    `statuscheck` 的计数校验与 `budget-contract` 守住；把量具算进摘要，会让
  *    「修一个 flaky 断言」这种纯量具改动也要求重跑二十分钟长稳，反而逼人不敢改量具（实测三次）。
  */
-const INCLUDE = /^(src\/|public\/|index\.html$|package(-lock)?\.json$|tsconfig\.json$|vite\.config\.ts$|wrangler\.jsonc$)/;
+const INCLUDE = /^(src\/|public\/|desktop\/|scripts\/tuning-ai-server\.mjs$|index\.html$|package(-lock)?\.json$|tsconfig\.json$|vite\.config\.ts$|wrangler\.jsonc$)/;
 
 export function sourceFiles(root) {
   const out = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {

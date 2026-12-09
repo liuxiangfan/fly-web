@@ -1130,16 +1130,35 @@
           <details id="tuning-ai-settings" class="tuning-settings">
             <summary>AI 设置 <span class="tuning-optional">服务与模型</span></summary>
             <p class="hint" id="ai-connection-status" role="status">展开后读取本机配置。</p>
+            <p class="hint" id="ai-storage-status" hidden></p>
             <div class="tuning-section">
+              <div id="ai-profile-controls" class="tuning-section" hidden>
+                <label for="ai-profile">服务配置</label>
+                <select id="ai-profile" disabled></select>
+                <div class="row btn-row tuning-profile-actions">
+                  <button type="button" class="btn" id="btn-ai-profile-new" disabled>新建服务</button>
+                  <button type="button" class="btn" id="btn-ai-profile-delete" disabled>删除服务</button>
+                </div>
+                <label for="ai-profile-name">服务名称</label>
+                <input id="ai-profile-name" type="text" maxlength="80" placeholder="给这组服务起个名称" autocomplete="off" />
+              </div>
               <label for="ai-base-url">Base URL</label>
               <input id="ai-base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false" />
               <label for="ai-api-key">API Key</label>
               <input id="ai-api-key" type="password" placeholder="未设置；无需鉴权可留空" autocomplete="off" />
               <label class="check-row"><input id="ai-clear-key" type="checkbox" /> 清除已存 Key</label>
-              <label for="ai-model">模型名称</label>
-              <input id="ai-model" type="text" placeholder="填写服务支持的模型 ID" autocomplete="off" spellcheck="false" />
-              <div class="row btn-row">
-                <button type="button" class="btn" id="btn-ai-config-save" disabled>保存配置</button>
+              <div id="ai-model-controls" class="tuning-section" hidden>
+                <label for="ai-models">常用模型（每行一个）</label>
+                <textarea id="ai-models" rows="3" placeholder="填写这组服务常用的模型 ID" autocomplete="off" spellcheck="false" aria-describedby="ai-models-hint"></textarea>
+                <span class="hint" id="ai-models-hint">最多 20 个，每个不超过 200 字符。</span>
+                <label for="ai-model-select">选择常用模型</label>
+                <select id="ai-model-select" disabled></select>
+              </div>
+              <label for="ai-model">模型名称（可手填）</label>
+              <input id="ai-model" type="text" maxlength="200" placeholder="填写服务支持的模型 ID" autocomplete="off" spellcheck="false" />
+              <div class="row btn-row tuning-profile-actions">
+                <button type="button" class="btn" id="btn-ai-config-save" disabled>保存当前配置</button>
+                <button type="button" class="btn" id="btn-ai-config-cancel" hidden>取消编辑</button>
                 <button type="button" class="btn" id="btn-ai-test" disabled>测试连接</button>
                 <button type="button" class="btn" id="btn-ai-test-cancel" hidden>取消测试</button>
               </div>

@@ -1,4 +1,4 @@
-// ESKF v2 浏览器有限 AI 闭环。先统一构建，再运行本脚本；本脚本不构建、不读取 Key。
+// ESKF v2 浏览器有限 AI 闭环。先 npm run build:desktop，再运行本脚本；本脚本不构建、不读取 Key。
 // 默认：独立同源代理 + 回环假上游，严格两轮 / 八候选；LIVE=1：复用 8787，仅确认一次。
 // importArchive 仅用于正式测试前准备；正式测试只用原生 Puppeteer 交互，evaluate 只读。
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ import { createTuningAiServer } from "./tuning-ai-server.mjs";
 import { cleanupArtifactDir, testArtifactTempDir } from "./test-artifacts.mjs";
 
 const live = process.env.TUNING_KALMAN_AI_LIVE === "1";
-const distDir = fileURLToPath(new URL("../dist", import.meta.url));
+const distDir = fileURLToPath(new URL("../dist-desktop", import.meta.url));
 const evidence = testArtifactTempDir("visual", "tuning-kalman-ai-");
 const profile = testArtifactTempDir("smoke", "tuning-kalman-ai-");
 // 实际下载放在新的空目录；脚本和截图不放在下载目录中。

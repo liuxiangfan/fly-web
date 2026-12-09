@@ -8,7 +8,7 @@ import puppeteer from "puppeteer-core";
 import { createTuningAiServer } from "./tuning-ai-server.mjs";
 import { cleanupArtifactDir, testArtifactTempDir } from "./test-artifacts.mjs";
 
-const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const dist = fileURLToPath(new URL("../dist-desktop", import.meta.url));
 const shotDir = "D:/test-artifacts/quaternion-attitude/visual/tuning-stage3";
 mkdirSync(shotDir, { recursive: true });
 const searchCsv = `${shotDir}/search-truth.csv`;

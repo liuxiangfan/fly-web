@@ -1,5 +1,6 @@
-// 独立回归：已有门禁 build 完成后运行 node scripts/tuning-settings-probe.mjs；本脚本不 build。
+// 独立回归：npm run build:desktop 完成后运行 node scripts/tuning-settings-probe.mjs；本脚本不 build。
 // 仅回环假上游；所有页面 evaluate 都只读，交互只用鼠标、键盘和原生文件选择器。
+// 2026-12-08 布局适配：本轮仅 node --check，未重跑此探针；运行验证由 desktop-smoke / desktop-lifecycle 承担。
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -14,7 +15,7 @@ import { createTuningAiServer } from "./tuning-ai-server.mjs";
 import { cleanupArtifactDir, testArtifactTempDir } from "./test-artifacts.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const dist = join(root, "dist"), script = fileURLToPath(import.meta.url);
+const dist = join(root, "dist-desktop"), script = fileURLToPath(import.meta.url);
 const KEY = "settings-probe-fake-key", BAD_KEY = "settings-probe-invalid-key", MODEL = "settings-probe-model";
 const UI_TIMEOUT = 30000, JOB_TIMEOUT = 180000;
 const evidence = testArtifactTempDir("visual", "tuning-settings-");
@@ -125,18 +126,24 @@ async function shot(label, selectors = []) {
     status: await text("#tuning-status"), connectionStatus: await text("#ai-connection-status"), aiStatus: await text("#ai-status"), visualReview: "pending" });
   console.log(`[shot] ${file}`);
 }
+async function shotEach(label, selectors) {
+  // 设置表单需纵向滚动；逐个定位和截图，每个目标仍须全矩形及五点命中。
+  for (const selector of selectors) {
+    await reach(selector); await shot(`${label}-${selector.slice(1)}`, [selector]);
+  }
+}
 async function binding(label, final = false) {
   const local = readProvenance(dist), served = await fetchServedProvenance(url);
   const pageBuild = page ? await page.evaluate(() => window.attitudeDemo.build()) : undefined;
   const problems = identityProblems({ localProvenance: local, served, pageBuild, distDir: dist });
-  if (identity.sourceDigest !== local?.sourceDigest) problems.push("产品源码与 dist 源码摘要不一致");
+  if (identity.sourceDigest !== local?.sourceDigest) problems.push("产品源码与 dist-desktop 源码摘要不一致");
   if (final) {
     problems.push(...captureDriftProblems(root, identity, dist));
     if (JSON.stringify(local) !== JSON.stringify(build)) problems.push("溯源文件在采集期间发生变化");
     if (sha(readFileSync(script)) !== summary.scriptSha256) problems.push("探针脚本在采集期间发生变化");
   }
   summary.bindings.push({ label, identity, local, served, pageBuild, problems });
-  assert.deepEqual(problems, [], `${label} 源码/dist/served/page 身份与漂移检查`);
+  assert.deepEqual(problems, [], `${label} 源码/dist-desktop/served/page 身份与漂移检查`);
 }
 async function save() {
   const calls = summary.upstream.length, count = summary.requests.filter(r => r.path === "/api/ai/config").length;
@@ -211,7 +218,7 @@ function checkConsole() {
 }
 
 try {
-  assert.ok(existsSync(join(dist, "index.html")) && existsSync(join(dist, "build-provenance.json")), "门禁 build 完成且 dist 存在后才可执行");
+  assert.ok(existsSync(join(dist, "index.html")) && existsSync(join(dist, "build-provenance.json")), "npm run build:desktop 完成且 dist-desktop 存在后才可执行");
   build = readProvenance(dist); identity = captureIdentity(root, dist);
   assert.equal(identity.sourceDigest, build.sourceDigest, "必须使用与当前产品源码一致的已完成 build");
   upstream = createServer(async (req, res) => {
@@ -286,12 +293,13 @@ try {
   assert.deepEqual(summary.requests.map(r => r.path), ["/api/ai/session"]); assert.equal(summary.upstream.length, 0);
   await reach("#ai-base-url"); await shot("settings-open-760", ["#ai-base-url"]);
   phase = "settings-fill";
+  await fill("#ai-profile-name", "设置探针服务");
   await fill("#ai-base-url", upstreamUrl); await fill("#ai-api-key", KEY); await fill("#ai-model", MODEL);
   assert.equal(summary.upstream.length, 0); assert.equal(await page.$eval("#btn-ai-test", el => el.disabled), true);
-  await shot("settings-filled-760", ["#ai-base-url", "#ai-api-key", "#ai-model", "#btn-ai-config-save"]);
-  phase = "settings-save"; await save(); record("展开、原生填写和保存 Base URL/Key/model 均零上游请求");
-  phase = "test-success"; await testConnection(); await reach("#ai-connection-status");
-  await shot("explicit-test-success-760", ["#ai-connection-status", "#btn-ai-config-save", "#btn-ai-test"]); record("显式测试成功且未发送实验数据");
+  await shotEach("settings-filled-760", ["#ai-profile-name", "#ai-base-url", "#ai-api-key", "#ai-model", "#btn-ai-config-save"]);
+  phase = "settings-save"; await save(); record("展开、原生填写和保存名称/Base URL/Key/model 均零上游请求");
+  phase = "test-success"; await testConnection();
+  await shotEach("explicit-test-success-760", ["#ai-connection-status", "#btn-ai-config-save", "#btn-ai-test"]); record("显式测试成功且未发送实验数据");
 
   phase = "local-grid"; const grid = await runJob("#btn-tuning-run"); summary.grid = grid;
   assert.equal(grid.result.search.length, 12); assert.ok(grid.result.search.every(item => item.candidate.origin === "grid"));
@@ -300,15 +308,15 @@ try {
   const gridPreserved = async () => assert.deepEqual((await current()).result, grid.result, "修改连接与测试失败必须完整保留本地结果");
 
   phase = "auth-config"; await fill("#ai-api-key", BAD_KEY); await save(); await gridPreserved();
-  phase = "auth-401"; await testConnection(expectedErrors[0]); await gridPreserved(); await reach("#ai-connection-status");
-  await shot("auth-401-classified-760", ["#ai-connection-status", "#btn-ai-test"]);
-  phase = "auth-correct"; await fill("#ai-api-key", KEY); await save(); await testConnection(); await gridPreserved(); await reach("#ai-connection-status");
-  await shot("auth-recovered-760", ["#ai-connection-status", "#btn-ai-test"]); record("401 正确分类，原生修正 Key 后恢复，本地结果保留");
+  phase = "auth-401"; await testConnection(expectedErrors[0]); await gridPreserved();
+  await shotEach("auth-401-classified-760", ["#ai-connection-status", "#btn-ai-test"]);
+  phase = "auth-correct"; await fill("#ai-api-key", KEY); await save(); await testConnection(); await gridPreserved();
+  await shotEach("auth-recovered-760", ["#ai-connection-status", "#btn-ai-test"]); record("401 正确分类，原生修正 Key 后恢复，本地结果保留");
   phase = "model-config"; await fill("#ai-model", "settings-probe-missing"); await save();
-  phase = "model-404"; await testConnection(expectedErrors[1]); await gridPreserved(); await reach("#ai-connection-status");
-  await shot("model-404-classified-760", ["#ai-connection-status", "#btn-ai-test"]);
-  phase = "model-correct"; await fill("#ai-model", MODEL); await save(); await testConnection(); await gridPreserved(); await reach("#ai-connection-status");
-  await shot("model-recovered-760", ["#ai-connection-status", "#btn-ai-test"]); record("404 模型/接口分类与修正恢复；空 Key 保留已存凭据");
+  phase = "model-404"; await testConnection(expectedErrors[1]); await gridPreserved();
+  await shotEach("model-404-classified-760", ["#ai-connection-status", "#btn-ai-test"]);
+  phase = "model-correct"; await fill("#ai-model", MODEL); await save(); await testConnection(); await gridPreserved();
+  await shotEach("model-recovered-760", ["#ai-connection-status", "#btn-ai-test"]); record("404 模型/接口分类与修正恢复；空 Key 保留已存凭据");
   await click("#tuning-ai-settings summary");
 
   phase = "advice-dismiss"; await prepareAdvice(); const upstreamBeforeAdvice = summary.upstream.length;

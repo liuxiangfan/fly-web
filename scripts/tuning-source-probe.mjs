@@ -1,4 +1,4 @@
-// recorded-IMU GUI 探针；统一构建后再运行。本脚本不 build、不读取真实 Key。
+// recorded-IMU GUI 探针；npm run build:desktop 后再运行。本脚本不 build、不读取真实 Key。
 // 默认 comp→kalman；LIVE=1 + ESTIMATOR=comp|kalman 仅一次真实确认，URL 指向已启动的同源代理。
 // 配置导入仅在各新页面准备阶段；formal 后 evaluate/DOM 查询全只读，操作仅原生 GUI。
 import assert from "node:assert/strict";
@@ -20,7 +20,7 @@ const selected = process.env.TUNING_SOURCE_ESTIMATOR ?? (live ? "comp" : "both")
 assert.ok(["comp", "kalman", ...(!live ? ["both"] : [])].includes(selected), "LIVE 必须选择一个算法，确保仅一次真实确认");
 const estimators = selected === "both" ? ["comp", "kalman"] : [selected];
 const root = fileURLToPath(new URL("..", import.meta.url));
-const distDir = fileURLToPath(new URL("../dist", import.meta.url));
+const distDir = fileURLToPath(new URL("../dist-desktop", import.meta.url));
 const evidence = testArtifactTempDir("visual", "tuning-source-");
 const profile = testArtifactTempDir("smoke", "tuning-source-");
 const fixtureRoot = join(evidence, "fixtures"), downloadRoot = join(evidence, "downloads");

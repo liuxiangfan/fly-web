@@ -5633,17 +5633,17 @@ $("btn-share").addEventListener("click", async () => {
   history.replaceState(null, "", h);
   lastHash = h;
   try {
-    await navigator.clipboard.writeText(location.href);
-    toast("链接已复制——粘给同学即可复现这套参数与场景");
+    await navigator.clipboard.writeText(__DESKTOP__ ? `https://fly_web.070616.xyz/${h}` : location.href);
+    toast("链接已复制，可在网页版复现这套参数与场景");
   } catch {
-    toast("复制失败：请手动复制地址栏链接", "#f85149");
+    toast(__DESKTOP__ ? "复制失败，请重试或导出配置档案" : "复制失败：请手动复制地址栏链接", "#f85149");
   }
 });
 
 // ---------- PWA：生产环境注册 Service Worker（联网访问一次后可离线使用） ----------
 // 更新不由 worker 自动 skipWaiting：页面发现 waiting worker 后展示持久横幅，用户点击才确认接管。
 // 首次访问的离线承诺只在 SW 接管后的空闲预热完成时成立；预热只取懒模块，不挂载、不采样。
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
+if (!__DESKTOP__ && import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     const preheat = (): void => idlePrefetch(() => void Promise.allSettled([
       import("./ui/telemetry-diagnostics-ui"),
@@ -7748,7 +7748,7 @@ document.getElementById("btn-diag-report-import")?.addEventListener("click", () 
 // ---------- 调参工作台：打开时加载，运行时才创建 Worker ----------
 type TuningPanelApi = import("./ui/tuning-panel").TuningPanelApi;
 let tuningPanel: TuningPanelApi | null = null;
-const tuningPanelMount = lazyMount(() => import("./ui/tuning-entry")
+const tuningPanelMount = __DESKTOP__ ? lazyMount(() => import("./ui/tuning-entry")
   .then(({ mountTuningEntry }) => {
     tuningPanel = mountTuningEntry({
       currentConfig: () => currentExperimentConfig(10),
@@ -7760,8 +7760,9 @@ const tuningPanelMount = lazyMount(() => import("./ui/tuning-entry")
       buildId: () => BUILD_IDENTITY.buildId ?? "unknown",
     });
     return tuningPanel;
-  }), lazyFailure("AI 辅助调参加载失败"));
+  }), lazyFailure("AI 辅助调参加载失败")) : null;
 function ensureTuningPanel(): Promise<TuningPanelApi> {
+  if (!tuningPanelMount) return Promise.reject(new Error("调参工作台仅在桌面版提供"));
   return tuningPanelMount(tuningPanel);
 }
 const openTuningWorkbench = async (): Promise<boolean> => {
@@ -7769,7 +7770,7 @@ const openTuningWorkbench = async (): Promise<boolean> => {
   panel.open();
   return true;
 };
-document.getElementById("btn-tuning-open")?.addEventListener("click", () => {
+if (__DESKTOP__) document.getElementById("btn-tuning-open")?.addEventListener("click", () => {
   void openTuningWorkbench().catch(() => { /* 已提示 */ });
 });
 // 故意不做空闲预取：阶段 0 要验证冷启动不下载调参代码。
@@ -8202,10 +8203,10 @@ const openLazy = (ensure: () => Promise<unknown>): (() => Promise<boolean>) =>
     run: async () => (await ensureLearningPanel()).run(),
     reset: async (): Promise<void> => (await ensureLearningPanel()).reset(),
   },
-  tuning: {
+  ...(__DESKTOP__ ? { tuning: {
     open: openTuningWorkbench,
     state: () => tuningPanel?.state() ?? null,
-  },
+  } } : {}),
   task: {
     open: openLazy(ensureTaskStrip),
     state: () => taskStripApi?.state() ?? null,

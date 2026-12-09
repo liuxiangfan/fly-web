@@ -144,7 +144,7 @@ test("打印规则：报告打印根默认隐藏，覆盖规则只作用于 data
   assert.ok(css.includes('body[data-print="report"] #docs-overlay { display: none !important; }'));
   assert.ok(css.includes('body[data-print="report"] #report-print-root { display: block !important;'));
   // 既有文档打印：无 data-print 时仍然强制显示文档层（旧 smoke 用例的语义不被覆盖）。
-  assert.match(css, /@media print \{[\s\S]*?#docs-overlay \{\n    position: static !important;\n    display: block !important;/);
+  assert.match(css, /@media print \{[\s\S]*?#docs-overlay \{\r?\n    position: static !important;\r?\n    display: block !important;/);
 });
 
 test("只读结构性保证：面板源码没有任何应用配置/重跑入口", () => {

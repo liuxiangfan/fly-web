@@ -1,4 +1,5 @@
-// ESKF v2 两噪声闭环：默认静态 4173；本地对照后 AI 可见但不点击、不请求，不启动代理。
+// ESKF v2 两噪声闭环：默认桌面静态预览 4174；本地对照后 AI 可见但不点击、不请求，不启动代理。
+// 静态预览：npm run build:desktop && npm run preview -- --mode desktop --port 4174。
 // 固定 4×3 网格、3 选参/8 留出；累计预算 20，AI 零请求账本；实测核对结果解释与候选来源。
 // 冻结现场、仅写 Q/R，覆盖留出/应用/只读报告/无改善/三视图；执行后才可据实报告通过。
 import assert from "node:assert/strict";
@@ -10,8 +11,8 @@ import { readProvenance } from "./build-provenance.mjs";
 import { fetchServedProvenance, identityProblems } from "./served-build.mjs";
 import { cleanupArtifactDir, testArtifactTempDir } from "./test-artifacts.mjs";
 
-const url = process.env.TUNING_PROBE_URL ?? "http://localhost:4173/";
-const distDir = fileURLToPath(new URL("../dist", import.meta.url));
+const url = process.env.TUNING_PROBE_URL ?? "http://localhost:4174/";
+const distDir = fileURLToPath(new URL("../dist-desktop", import.meta.url));
 const served = await fetchServedProvenance(url);
 assert.deepEqual(identityProblems({ localProvenance: readProvenance(distDir), served, distDir }), []);
 const profile = testArtifactTempDir("smoke", "tuning-kalman-");

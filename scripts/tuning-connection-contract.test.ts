@@ -4,8 +4,11 @@ import { setImmediate } from "node:timers/promises";
 import { mountTuningConnection, type AiSession } from "../src/ui/tuning-connection";
 
 const ids = ["tuning-ai-settings", "ai-connection-status", "ai-base-url", "ai-api-key", "ai-model", "ai-clear-key",
-  "btn-ai-config-save", "btn-ai-test", "btn-ai-test-cancel"] as const;
+  "btn-ai-config-save", "btn-ai-test", "btn-ai-test-cancel", "ai-profile-controls", "ai-model-controls", "ai-storage-status",
+  "ai-profile", "ai-profile-name", "ai-models", "ai-model-select", "btn-ai-profile-new", "btn-ai-profile-delete", "btn-ai-config-cancel"] as const;
 const fields = ["ai-base-url", "ai-api-key", "ai-model", "ai-clear-key"] as const;
+const profileFields = ["ai-profile-name", "ai-models"] as const;
+const profileControls = ["ai-profile", ...profileFields, "ai-model-select", "btn-ai-profile-new", "btn-ai-profile-delete", "btn-ai-config-cancel"] as const;
 type Id = typeof ids[number];
 type Connection = ReturnType<typeof mountTuningConnection>;
 const fakeKey = "contract-fixture-not-a-real-key";
@@ -14,6 +17,10 @@ const pathname = "/attitude/";
 class Element extends EventTarget {
   value = ""; textContent = ""; placeholder = "";
   checked = false; hidden = false; disabled = false; open = false;
+  children: Element[] = [];
+  focus() {}
+  replaceChildren(...children: Element[]) { this.children = children; }
+  set innerHTML(_value: string) { assert.fail("服务器文本不得写入 innerHTML"); }
   click() { if (!this.disabled) this.dispatchEvent(new Event("click")); }
 }
 
@@ -34,6 +41,17 @@ function session(overrides: Partial<AiSession> = {}): AiSession {
 }
 const nextSession = () => session({ baseUrl: "https://new.example/v1", model: "new-model",
   token: "contract-session-2", revision: 2, upstreamHost: "new.example" });
+const profiles = [
+  { id: "service-a", name: "服务 A", baseUrl: "https://old.example/v1", model: "old-model", models: ["old-model", "fast-model"], hasKey: true },
+  { id: "service-b", name: "服务 B", baseUrl: "https://new.example/v1", model: "new-model", models: ["new-model"], hasKey: false },
+];
+function profileSession(overrides: Partial<AiSession> = {}): AiSession {
+  const value = session({ profiles: structuredClone(profiles), activeProfileId: "service-a", persistence: "encrypted",
+    capabilities: { settings: true, test: true, profiles: true }, ...overrides });
+  const active = value.profiles!.find(item => item.id === value.activeProfileId);
+  return { ...value, baseUrl: active?.baseUrl ?? "", model: active?.model ?? "", hasKey: active?.hasKey ?? false,
+    upstreamHost: active ? new URL(active.baseUrl).host : "", configured: Boolean(active) };
+}
 
 function harness() {
   const elements = new Map(ids.map(id => [id, new Element()]));
@@ -42,6 +60,7 @@ function harness() {
   const pending: Array<{ reject(reason: unknown): void }> = [];
   const requests: Array<ReturnType<typeof request>> = [];
   const storageWrites: unknown[] = [];
+  const confirmations: string[] = [], confirmAnswers: boolean[] = [];
   const storage = { getItem: () => null,
     setItem: (...args: unknown[]) => { storageWrites.push(args); },
     removeItem: (...args: unknown[]) => { storageWrites.push(args); },
@@ -63,7 +82,9 @@ function harness() {
   // Deliberately do not auto-reject on abort: response/json may already have been queued.
   const replacements = { document: { getElementById: (id: string) => {
     assert.ok(elements.has(id as Id), `未知 DOM 元素 ${id}`); return get(id as Id);
-  } }, location: { pathname }, localStorage: storage, sessionStorage: storage,
+  }, createElement: (tag: string) => { assert.equal(tag, "option"); return new Element(); } },
+  window: { confirm: (message: string) => { confirmations.push(message); return confirmAnswers.shift() ?? false; } },
+  location: { pathname }, localStorage: storage, sessionStorage: storage,
   fetch: (input: RequestInfo | URL, init?: RequestInit) => {
     const value = request(input, init); requests.push(value); return value.promise;
   } };
@@ -82,9 +103,12 @@ function harness() {
     return { api, lifetime, state };
   }
   const first = mount();
-  const input = (id: typeof fields[number], value: string | boolean) => {
+  const input = (id: typeof fields[number] | typeof profileFields[number], value: string | boolean) => {
     if (typeof value === "boolean") get(id).checked = value; else get(id).value = value;
     get(id).dispatchEvent(new Event("input"));
+  };
+  const select = (id: "ai-profile" | "ai-model-select", value: string) => {
+    get(id).value = value; get(id).dispatchEvent(new Event("change"));
   };
   const open = () => { get("tuning-ai-settings").open = true; get("tuning-ai-settings").dispatchEvent(new Event("toggle")); };
   const close = () => { get("tuning-ai-settings").open = false; get("tuning-ai-settings").dispatchEvent(new Event("toggle")); };
@@ -100,7 +124,7 @@ function harness() {
     assert.equal(at(start + 1).url, "/api/ai/session");
     at(start + 1).reply(value); await setImmediate();
   }
-  return { ...first, get, input, open, close, at, requests, storageWrites, mount, load, snapshot,
+  return { ...first, get, input, select, open, close, at, requests, storageWrites, confirmations, confirmAnswers, mount, load, snapshot,
     async cleanup() {
       for (const lifetime of lifetimes) lifetime.abort();
       for (const value of pending) value.reject(new DOMException("测试清理", "AbortError"));
@@ -119,7 +143,7 @@ function contract(name: string, body: (h: Harness) => Promise<void>) {
     finally { await h.cleanup(); }
   });
 }
-function assertPost(request: Harness["requests"][number], action: "config" | "test", body: unknown, token = session().token) {
+function assertPost(request: Harness["requests"][number], action: "config" | "test" | "profiles", body: unknown, token = session().token) {
   assert.equal(request.url, `/api/ai/${action}`);
   assert.equal(request.method, "POST");
   assert.equal(request.headers.get("content-type"), "application/json");
@@ -130,10 +154,233 @@ function assertPost(request: Harness["requests"][number], action: "config" | "te
 function assertBusy(h: Harness, busy: boolean) {
   assert.equal(h.api.busy(), busy);
   assert.equal(h.state.refreshes[h.state.refreshes.length - 1]?.busy, busy, "父面板必须收到相同 busy 状态");
-  if (busy) for (const id of [...fields, "btn-ai-config-save", "btn-ai-test"] as const) {
+  if (busy) for (const id of [...fields, ...profileControls, "btn-ai-config-save", "btn-ai-test"] as const) {
     assert.equal(h.get(id).disabled, true, `${id} 在请求期间须禁用`);
   }
 }
+
+contract("旧 session 隐藏多服务控件，伪造新控件事件仍不改变单配置路径", async h => {
+  await h.load();
+  for (const id of ["ai-profile-controls", "ai-model-controls", "ai-storage-status"] as const) assert.equal(h.get(id).hidden, true);
+  for (const id of profileControls) assert.equal(h.get(id).disabled, true);
+  h.input("ai-profile-name", "伪造名称"); h.input("ai-models", "伪造模型");
+  h.select("ai-profile", "service-b"); h.select("ai-model-select", "fast-model");
+  for (const id of ["btn-ai-profile-new", "btn-ai-profile-delete", "btn-ai-config-cancel"] as const) h.get(id).dispatchEvent(new Event("click"));
+  assert.equal(h.requests.length, 2); assert.equal(h.state.changed, 0); assert.equal(h.api.dirty(), false);
+  assert.deepEqual(h.confirmations, []);
+});
+
+contract("命名服务回读只填非敏感字段，模型下拉不自动请求", async h => {
+  await h.load(profileSession());
+  assert.equal(h.get("ai-profile-controls").hidden, false); assert.equal(h.get("ai-model-controls").hidden, false);
+  assert.deepEqual(h.get("ai-profile").children.map(item => [item.value, item.textContent]), profiles.map(item => [item.id, item.name]));
+  assert.equal(h.get("ai-profile").value, "service-a"); assert.equal(h.get("ai-profile-name").value, "服务 A");
+  assert.equal(h.get("ai-models").value, "old-model\nfast-model"); assert.equal(h.get("ai-model-select").value, "old-model");
+  assert.deepEqual(h.get("ai-model-select").children.map(item => item.value), ["", "old-model", "fast-model"]);
+  assert.equal(h.get("ai-api-key").value, ""); assert.equal(h.requests.length, 2);
+  assert.equal(h.get("btn-ai-profile-new").disabled, false); assert.equal(h.get("btn-ai-profile-delete").disabled, false);
+  assert.deepEqual(h.storageWrites, []);
+});
+
+for (const [persistence, expected] of [
+  ["encrypted", /本机加密保存.*重启后保留/], ["session", /仅本次运行/], ["unavailable", /本机加密保存不可用.*磁盘不可写/],
+] as const) contract(`持久化 ${persistence} 由 session 决定且错误保留为纯文本`, async h => {
+  const unsafe = '<img src=x onerror="bad()">磁盘不可写';
+  await h.load(profileSession({ persistence, storageError: unsafe }));
+  assert.equal(h.get("ai-storage-status").hidden, false); assert.match(h.get("ai-storage-status").textContent, expected);
+  assert.doesNotMatch(h.get("ai-storage-status").textContent, /重启.*清空/);
+  if (persistence === "unavailable") assert.ok(h.get("ai-storage-status").textContent.includes(unsafe));
+  else assert.ok(!h.get("ai-storage-status").textContent.includes(unsafe));
+});
+
+contract("服务器提供的服务名、模型和失败提示只写 textContent", async h => {
+  const unsafe = '<script>bad()</script>';
+  await h.load(profileSession({ profiles: [{ ...profiles[0], name: unsafe, model: unsafe, models: [unsafe] }] }));
+  assert.equal(h.get("ai-profile").children[0].textContent, unsafe);
+  assert.equal(h.get("ai-model-select").children[1].textContent, unsafe);
+  assert.ok(h.get("ai-connection-status").textContent.includes(unsafe));
+  h.get("btn-ai-config-save").click(); h.at(2).reply({ message: unsafe }, 400); await setImmediate();
+  assert.equal(h.get("ai-connection-status").textContent, unsafe);
+});
+
+contract("新建为空草稿、取消恢复原服务；新建保存不继承原服务 Key", async h => {
+  await h.load(profileSession());
+  h.get("btn-ai-profile-new").click();
+  for (const id of ["ai-profile-name", "ai-base-url", "ai-api-key", "ai-model", "ai-models"] as const) assert.equal(h.get(id).value, "");
+  assert.equal(h.get("ai-clear-key").checked, false); assert.doesNotMatch(h.get("ai-api-key").placeholder, /保留已存/);
+  assert.equal(h.get("ai-profile").value, ""); assert.equal(h.api.dirty(), true); assert.equal(h.get("btn-ai-config-save").disabled, true);
+  assert.equal(h.get("btn-ai-config-cancel").hidden, false); assert.equal(h.requests.length, 2);
+  h.input("ai-api-key", fakeKey); h.get("btn-ai-config-cancel").click();
+  assert.equal(h.get("ai-profile").value, "service-a"); assert.equal(h.get("ai-api-key").value, "");
+  assert.equal(h.get("ai-base-url").value, profiles[0].baseUrl); assert.equal(h.api.dirty(), false);
+  h.get("btn-ai-profile-new").click();
+  h.input("ai-profile-name", "  新服务  "); h.input("ai-base-url", " https://third.example/v1 "); h.input("ai-model", "third-model");
+  h.get("btn-ai-config-save").click();
+  assertPost(h.at(2), "config", { profileId: null, name: "新服务", baseUrl: "https://third.example/v1", model: "third-model", models: [] });
+  const created = { id: "service-c", name: "新服务", baseUrl: "https://third.example/v1", model: "third-model", models: [], hasKey: false };
+  h.at(2).reply(profileSession({ profiles: [...profiles, created], activeProfileId: created.id, token: "created-token", revision: 2 })); await setImmediate();
+  assert.equal(h.get("ai-profile").value, created.id); assert.equal(h.api.dirty(), false);
+  assert.equal(h.get("ai-api-key").value, ""); assert.deepEqual(h.storageWrites, []); assert.equal(h.requests.length, 3);
+});
+
+contract("改名保存更新原 profileId、省略 Key 并使用轮换 token 显式测试", async h => {
+  await h.load(profileSession({ tested: true }));
+  h.input("ai-profile-name", "改名后"); h.get("btn-ai-config-save").click();
+  assertPost(h.at(2), "config", { profileId: "service-a", name: "改名后", baseUrl: profiles[0].baseUrl,
+    model: profiles[0].model, models: profiles[0].models });
+  h.at(2).reply(profileSession({ profiles: [{ ...profiles[0], name: "改名后" }, profiles[1]], token: "rename-token", revision: 2 })); await setImmediate();
+  assert.equal(h.get("ai-profile").value, "service-a"); assert.equal(h.get("ai-profile").children[0].textContent, "改名后");
+  assert.equal(h.api.dirty(), false); assert.equal(h.state.changed, 2);
+  assert.match(h.get("ai-connection-status").textContent, /未测试/); assert.equal(h.requests.length, 3);
+  h.get("btn-ai-test").click(); assertPost(h.at(3), "test", {}, "rename-token");
+  h.at(3).reply({ ok: true, model: profiles[0].model, upstreamHost: "old.example", revision: 2 }); await setImmediate();
+});
+
+contract("模型下拉同步手填且仅编辑草稿；列表去空行去重，允许列表外手填", async h => {
+  await h.load(profileSession({ tested: true }));
+  h.select("ai-model-select", "fast-model");
+  assert.equal(h.get("ai-model").value, "fast-model"); assert.equal(h.api.dirty(), true); assert.equal(h.state.changed, 1);
+  assert.equal(h.get("btn-ai-test").disabled, true); assert.equal(h.requests.length, 2);
+  h.input("ai-models", " fast-model \r\n\nother-model\nfast-model\n");
+  assert.deepEqual(h.get("ai-model-select").children.map(item => item.value), ["", "fast-model", "other-model"]);
+  h.input("ai-model", "manual-model"); assert.equal(h.get("ai-model-select").value, "");
+  h.get("btn-ai-config-save").click();
+  assertPost(h.at(2), "config", { profileId: "service-a", name: "服务 A", baseUrl: profiles[0].baseUrl,
+    model: "manual-model", models: ["fast-model", "other-model"] });
+  h.at(2).reply(profileSession({ profiles: [{ ...profiles[0], model: "manual-model", models: ["fast-model", "other-model"] }, profiles[1]],
+    token: "model-token", revision: 2 })); await setImmediate();
+  assert.equal(h.requests.length, 3); assert.equal(h.get("ai-model-select").value, "");
+});
+
+contract("未保存草稿禁用服务切换、新建和删除，取消编辑后恢复", async h => {
+  await h.load(profileSession()); h.input("ai-profile-name", "未保存名称"); h.input("ai-api-key", fakeKey);
+  assert.match(h.get("ai-connection-status").textContent, /切换服务前请保存或取消编辑/);
+  for (const id of ["ai-profile", "btn-ai-profile-new", "btn-ai-profile-delete"] as const) assert.equal(h.get(id).disabled, true);
+  h.select("ai-profile", "service-b");
+  h.get("btn-ai-profile-new").dispatchEvent(new Event("click")); h.get("btn-ai-profile-delete").dispatchEvent(new Event("click"));
+  assert.equal(h.get("ai-profile").value, "service-a"); assert.equal(h.get("ai-profile-name").value, "未保存名称");
+  assert.equal(h.requests.length, 2); assert.deepEqual(h.confirmations, []);
+  h.get("btn-ai-config-cancel").click();
+  assert.equal(h.get("ai-profile-name").value, "服务 A"); assert.equal(h.get("ai-api-key").value, ""); assert.equal(h.api.dirty(), false);
+  assert.equal(h.get("ai-profile").disabled, false); assert.equal(h.get("btn-ai-config-cancel").hidden, true);
+});
+
+contract("切换携带 token、回读目标自己的 Key 状态并通知 changed；后续更新只指定目标", async h => {
+  await h.load(profileSession({ tested: true })); h.select("ai-profile", "service-b"); assertBusy(h, true);
+  assertPost(h.at(2), "profiles", { action: "select", id: "service-b" });
+  h.at(2).reply(profileSession({ activeProfileId: "service-b", token: "selected-token", revision: 2 })); await setImmediate();
+  assert.equal(h.state.changed, 1); assert.equal(h.get("ai-profile").value, "service-b");
+  assert.equal(h.get("ai-base-url").value, profiles[1].baseUrl); assert.equal(h.get("ai-models").value, "new-model");
+  assert.equal(h.get("ai-api-key").value, ""); assert.doesNotMatch(h.get("ai-api-key").placeholder, /保留已存/);
+  assert.match(h.get("ai-connection-status").textContent, /未测试/); assert.equal(h.requests.length, 3);
+  h.input("ai-model", "b-new-model"); h.get("btn-ai-config-save").click();
+  assertPost(h.at(3), "config", { profileId: "service-b", name: "服务 B", baseUrl: profiles[1].baseUrl,
+    model: "b-new-model", models: profiles[1].models }, "selected-token");
+  h.at(3).reply(profileSession({ profiles: [profiles[0], { ...profiles[1], model: "b-new-model" }],
+    activeProfileId: "service-b", token: "saved-b-token", revision: 3 })); await setImmediate();
+  assert.equal(h.state.changed, 3); assert.equal(h.requests.length, 4); assert.deepEqual(h.storageWrites, []);
+});
+
+contract("删除明确确认一次；取消不发请求，删空后可直接新增", async h => {
+  await h.load(profileSession({ profiles: [profiles[0]] }));
+  h.get("btn-ai-profile-delete").click(); assert.equal(h.requests.length, 2); assert.equal(h.confirmations.length, 1);
+  assert.match(h.confirmations[0], /删除服务“服务 A”.*已存 Key.*无法撤销/);
+  h.confirmAnswers.push(true); h.get("btn-ai-profile-delete").click();
+  assert.equal(h.confirmations.length, 2); assertPost(h.at(2), "profiles", { action: "delete", id: "service-a" }); assertBusy(h, true);
+  h.at(2).reply(profileSession({ profiles: [], activeProfileId: null, token: "empty-token", revision: 2 })); await setImmediate();
+  assert.equal(h.state.changed, 1); assert.equal(h.get("ai-profile").value, ""); assert.equal(h.get("btn-ai-profile-delete").disabled, true);
+  assert.equal(h.get("btn-ai-profile-new").disabled, false); assert.equal(h.get("ai-profile-name").value, "");
+  assert.equal(h.get("ai-base-url").value, ""); assert.equal(h.get("btn-ai-test").disabled, true);
+  h.input("ai-profile-name", "第一组"); h.input("ai-base-url", profiles[1].baseUrl); h.input("ai-model", profiles[1].model);
+  h.get("btn-ai-config-save").click();
+  assertPost(h.at(3), "config", { profileId: null, name: "第一组", baseUrl: profiles[1].baseUrl, model: profiles[1].model, models: [] }, "empty-token");
+  h.at(3).reply(profileSession({ profiles: [{ ...profiles[1], name: "第一组" }], activeProfileId: "service-b", revision: 3 })); await setImmediate();
+});
+
+contract("重名或持久化错误保留草稿且不自动重试，可取消编辑", async h => {
+  await h.load(profileSession()); h.input("ai-profile-name", "服务 B"); h.input("ai-api-key", fakeKey);
+  h.get("btn-ai-config-save").click();
+  h.at(2).reply({ error: "config", message: "服务名称已存在，请使用其他名称。" }, 400); await setImmediate();
+  assert.equal(h.api.dirty(), true); assert.equal(h.get("ai-api-key").value, fakeKey); assert.match(h.get("ai-connection-status").textContent, /名称已存在/);
+  assert.equal(h.get("ai-profile").disabled, true); assert.equal(h.requests.length, 3);
+  h.input("ai-profile-name", "新的名称"); h.get("btn-ai-config-save").click();
+  h.at(3).reply({ error: "storage", message: "本机加密配置写入失败。" }, 503); await setImmediate();
+  assert.equal(h.api.dirty(), true); assert.match(h.get("ai-connection-status").textContent, /写入失败/); assert.equal(h.requests.length, 4);
+  h.get("btn-ai-config-cancel").click(); assert.equal(h.get("ai-api-key").value, ""); assert.equal(h.get("ai-profile-name").value, "服务 A");
+});
+
+for (const action of ["select", "delete"] as const) contract(`${action} 失败保留原服务，成功前禁止并行 mutation`, async h => {
+  await h.load(profileSession());
+  if (action === "select") h.select("ai-profile", "service-b");
+  else { h.confirmAnswers.push(true); h.get("btn-ai-profile-delete").click(); }
+  assertBusy(h, true);
+  const changed = h.state.changed, confirmed = h.confirmations.length;
+  for (const id of [...fields, ...profileFields]) h.get(id).dispatchEvent(new Event("input"));
+  h.select("ai-profile", "service-b"); h.select("ai-model-select", "fast-model");
+  for (const id of ["btn-ai-profile-new", "btn-ai-profile-delete", "btn-ai-config-cancel", "btn-ai-config-save", "btn-ai-test"] as const) h.get(id).dispatchEvent(new Event("click"));
+  assert.equal(h.state.changed, changed); assert.equal(h.requests.length, 3); assert.equal(h.confirmations.length, confirmed);
+  h.at(2).reply({ error: "profile", message: "服务已被其他页面移除，请重新展开设置。" }, 404); await setImmediate();
+  assert.equal(h.get("ai-profile").value, "service-a"); assert.equal(h.get("ai-profile-name").value, "服务 A");
+  assert.equal(h.requests.length, 3); assertBusy(h, false); assert.equal(h.api.dirty(), false);
+});
+
+for (const pending of [false, true]) contract(`${pending ? "等待补读" : "父面板锁定"} 禁用所有配置控件，伪造事件无副作用`, async h => {
+  await h.load(profileSession()); h.state.locked = true;
+  if (pending) h.open();
+  h.api.refresh();
+  for (const id of [...fields, ...profileControls, "btn-ai-config-save", "btn-ai-test"] as const) assert.equal(h.get(id).disabled, true);
+  if (pending) h.state.locked = false; // 尚未 refresh 补读，pending 自身仍必须阻止操作。
+  for (const id of [...fields, ...profileFields]) h.get(id).dispatchEvent(new Event("input"));
+  h.select("ai-profile", "service-b"); h.select("ai-model-select", "fast-model");
+  for (const id of ["btn-ai-profile-new", "btn-ai-profile-delete", "btn-ai-config-cancel", "btn-ai-config-save", "btn-ai-test"] as const) h.get(id).dispatchEvent(new Event("click"));
+  assert.equal(h.requests.length, 2); assert.equal(h.state.changed, 0); assert.equal(h.api.dirty(), false); assert.deepEqual(h.confirmations, []);
+  h.state.locked = false; h.api.refresh();
+  if (pending) { assert.equal(h.requests.length, 3); h.at(2).reply(profileSession()); await setImmediate(); }
+  else assert.equal(h.requests.length, 2);
+});
+
+contract("20 组/20 模型和名称、模型长度限制阻止无效保存，不截断模型 ID", async h => {
+  const many = Array.from({ length: 20 }, (_, index) => ({ ...profiles[0], id: `id-${index}`, name: `服务 ${index}` }));
+  await h.load(profileSession({ profiles: many, activeProfileId: "id-0" }));
+  assert.equal(h.get("btn-ai-profile-new").disabled, true); h.get("btn-ai-profile-new").dispatchEvent(new Event("click"));
+  assert.equal(h.api.dirty(), false);
+  h.input("ai-models", Array.from({ length: 21 }, (_, index) => `model-${index}`).join("\n"));
+  assert.equal(h.get("btn-ai-config-save").disabled, true); assert.match(h.get("ai-connection-status").textContent, /最多 20 个/);
+  h.get("btn-ai-config-save").dispatchEvent(new Event("click")); assert.equal(h.requests.length, 2);
+  h.input("ai-models", "x".repeat(201)); assert.equal(h.get("btn-ai-config-save").disabled, true);
+  h.input("ai-models", "x".repeat(200)); assert.equal(h.get("btn-ai-config-save").disabled, false);
+  h.input("ai-profile-name", "n".repeat(81)); assert.equal(h.get("btn-ai-config-save").disabled, true);
+  h.input("ai-profile-name", "n".repeat(80)); assert.equal(h.get("btn-ai-config-save").disabled, false);
+  h.input("ai-model", "m".repeat(201)); assert.equal(h.get("btn-ai-config-save").disabled, true);
+  h.input("ai-model", "m".repeat(200)); assert.equal(h.get("btn-ai-config-save").disabled, false);
+  assert.equal(h.requests.length, 2);
+});
+
+contract("配置过期回读切换活动服务时，原草稿仍更新自己的 profileId 和 Key", async h => {
+  await h.load(profileSession()); h.input("ai-model", "draft-a-model"); h.input("ai-api-key", fakeKey);
+  h.get("btn-ai-config-save").click();
+  h.at(2).reply({ error: "session", message: "配置已变化，请确认后重试。" }, 409); await setImmediate();
+  h.at(3).reply(profileSession({ activeProfileId: "service-b", token: "remote-b-token", revision: 2 })); await setImmediate();
+  assert.equal(h.get("ai-profile").value, "service-a"); assert.equal(h.get("ai-model").value, "draft-a-model");
+  assert.equal(h.get("ai-profile-name").value, "服务 A"); assert.equal(h.get("ai-api-key").value, fakeKey);
+  assert.equal(h.api.dirty(), true); assert.equal(h.requests.length, 4);
+  h.get("btn-ai-config-save").click();
+  assertPost(h.at(4), "config", { profileId: "service-a", name: "服务 A", baseUrl: profiles[0].baseUrl,
+    model: "draft-a-model", models: profiles[0].models, apiKey: fakeKey }, "remote-b-token");
+  h.at(4).reply(profileSession({ profiles: [{ ...profiles[0], model: "draft-a-model" }, profiles[1]], token: "saved-a-token", revision: 3 })); await setImmediate();
+  assert.equal(h.get("ai-api-key").value, ""); assert.equal(h.get("ai-profile").value, "service-a");
+});
+
+for (const action of ["select", "delete"] as const) contract(`dispose 后迟到 ${action} 不修改新实例或回调`, async h => {
+  await h.load(profileSession());
+  if (action === "select") h.select("ai-profile", "service-b");
+  else { h.confirmAnswers.push(true); h.get("btn-ai-profile-delete").click(); }
+  const late = h.at(2).holdBody(); await setImmediate(); h.lifetime.abort(); assert.equal(h.at(2).signal?.aborted, true);
+  const current = h.mount(); await h.load(profileSession());
+  const before = h.snapshot(), changes = h.state.changed, currentChanges = current.state.changed;
+  late.resolve(profileSession({ profiles: [], activeProfileId: null, token: "late-token", revision: 2 })); await setImmediate();
+  assert.deepEqual(h.snapshot(), before); assert.equal(h.state.changed, changes); assert.equal(current.state.changed, currentChanges);
+});
 
 contract("挂载不发请求；无代理标记的静态 HEAD 只展示本机入口", async h => {
   assert.equal(h.requests.length, 0);
@@ -144,7 +391,7 @@ contract("挂载不发请求；无代理标记的静态 HEAD 只展示本机入�
   probe.reply(undefined); await setImmediate();
   assert.equal(h.requests.length, 1, "静态站点不能请求 /api/ai/* 或上游");
   assert.match(h.get("ai-connection-status").textContent, /npm run tuning:serve/);
-  assert.match(h.get("ai-connection-status").textContent, /http:\/\/127\.0\.0\.1:8787\//);
+  assert.match(h.get("ai-connection-status").textContent, /重新打开桌面程序/);
   for (const id of [...fields, "btn-ai-config-save", "btn-ai-test"] as const) assert.equal(h.get(id).disabled, true);
   assertBusy(h, false);
 });

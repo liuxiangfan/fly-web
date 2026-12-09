@@ -1,4 +1,6 @@
-// 阶段 0 冷启动探针：先记录首屏网络请求，再展开调参面板确认专属 chunk 只在点击后出现。
+// 桌面前端冷启动探针：先记录首屏网络请求，再展开调参面板确认专属 chunk 只在点击后出现。
+// 静态预览：npm run build:desktop && npm run preview -- --mode desktop --port 4174。
+// 仅验证浏览器中的桌面前端懒加载，不代表实际 Electron 验收。
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -7,11 +9,11 @@ import { readProvenance } from "./build-provenance.mjs";
 import { fetchServedProvenance, identityProblems } from "./served-build.mjs";
 import { cleanupArtifactDir, testArtifactTempDir } from "./test-artifacts.mjs";
 
-const url = process.env.TUNING_PROBE_URL ?? "http://localhost:4173/";
-const distDir = fileURLToPath(new URL("../dist", import.meta.url));
+const url = process.env.TUNING_PROBE_URL ?? "http://localhost:4174/";
+const distDir = fileURLToPath(new URL("../dist-desktop", import.meta.url));
 const served = await fetchServedProvenance(url);
 assert.deepEqual(identityProblems({ localProvenance: readProvenance(distDir), served, distDir }), []);
-const tuningAssets = readdirSync(new URL("../dist/assets/", import.meta.url)).filter(name => /^tuning.*\.js$/.test(name)).map(name => `assets/${name}`);
+const tuningAssets = readdirSync(new URL("../dist-desktop/assets/", import.meta.url)).filter(name => /^tuning.*\.js$/.test(name)).map(name => `assets/${name}`);
 assert.ok(tuningAssets.length >= 3, `应找到 UI/core/worker 三个调参产物：${tuningAssets.join(",")}`);
 
 const candidates = [process.env.CHROME_PATH, "C:/Program Files/Google/Chrome/Application/chrome.exe",

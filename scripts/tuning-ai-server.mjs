@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 /**
- * 本机调参 AI 代理：同源提供 dist 与 /api/ai/*，只绑定回环地址。
+ * 桌面前端开发代理：同源提供 dist-desktop 与 /api/ai/*，只绑定回环地址。
  *
- * 用法：
+ * 开发用法（Electron 安装版自行启动代理）：
+ *   npm run build:desktop
+ *   node scripts/tuning-ai-server.mjs
+ * 可在页面中配置 AI，或仅为本次开发进程提供环境变量：
  *   TUNING_AI_BASE_URL=http://127.0.0.1:11434/v1 TUNING_AI_MODEL=qwen2.5 \
  *   TUNING_AI_KEY=... node scripts/tuning-ai-server.mjs
+ * TUNING_AI_DIST 可覆盖页面目录；默认 dist-desktop，默认端口 8787。
  *
  * 公网上游只允许 HTTPS；HTTP 只允许回环模型。配置可在同源会话内更新，
- * 只驻留服务进程；Key 不回传、不写报告。
+ * 开发代理只驻留进程；桌面宿主可注入加密存储。Key 不回传、不写报告。
  */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
@@ -56,6 +60,26 @@ const fields = (value, required, optional = []) => value !== null && typeof valu
   required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
 const strings = value => Array.isArray(value) && value.every(item => typeof item === "string");
 const scalars = (value, keys) => fields(value, keys) && keys.every(key => value[key] === null || finite(value[key]));
+const validLabel = (value, max) => typeof value === "string" && Boolean(value.trim()) &&
+  value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
+const validKey = value => typeof value === "string" && value.length <= 8192 && !/[^\x20-\x7e]/.test(value);
+const validModels = value => Array.isArray(value) && value.length <= 20 && value.every(model => validLabel(model, 200));
+const nameKey = name => name.trim().toLowerCase();
+export const PROFILE_STORAGE_ERROR = "本机加密配置无法读取或保存，原配置文件未被覆盖；本地工作台仍可使用。";
+
+/** 密文载荷与内存配置共用校验；损坏的配置不能变成可覆盖的空配置。 */
+export function validateProfileState(value) {
+  if (!fields(value, ["profiles", "activeProfileId"]) || !Array.isArray(value.profiles) || value.profiles.length > 20) return false;
+  const ids = new Set(), names = new Set();
+  for (const profile of value.profiles) {
+    if (!fields(profile, ["id", "name", "baseUrl", "model", "models", "apiKey"]) ||
+        !validLabel(profile.id, 80) || !validLabel(profile.name, 80) || !validateUpstream(profile.baseUrl) ||
+        !validLabel(profile.model, 200) || !validModels(profile.models) || !validKey(profile.apiKey) ||
+        ids.has(profile.id) || names.has(nameKey(profile.name))) return false;
+    ids.add(profile.id); names.add(nameKey(profile.name));
+  }
+  return value.profiles.length ? typeof value.activeProfileId === "string" && ids.has(value.activeProfileId) : value.activeProfileId === null;
+}
 
 export function validateAiSummary(summary) {
   if (!fields(summary, ["schema", "estimator", "source", "evaluation", "objective", "parameters", "baseline", "data", "search", "restrictions"], ["round", "parameterMeaning"]) ||
@@ -195,14 +219,24 @@ function json(res, status, body) {
 const ERROR_MESSAGES = {
   bad_host: "请求地址不受信任，请使用本机代理地址。",
   bad_origin: "请求来源不受信任，请从本机代理页面操作。",
+  desktop_auth: "桌面代理认证失败，请从桌面应用内操作。",
   method: "请求方法不支持，请刷新页面后重试。",
   session: "会话已更新，请重新读取配置并确认发送。",
   content_type: "请求必须使用 application/json。",
   bad_body: "请求内容不是有效的 JSON 或超过大小限制。",
   bad_config: "配置格式无效，请填写地址、模型和可选的密钥。",
   bad_base_url: "地址须为 HTTPS 或回环 HTTP，且不能含身份信息、查询参数或片段。",
+  base_url_key_required: "API 根地址已更改，请重新填写 API Key，或明确清除已保存的密钥。",
   bad_model: "模型名称不能为空或包含控制字符，请检查模型名称。",
   bad_key: "密钥格式无效，请重新填写或留空清除。",
+  bad_name: "配置名称须为 1–80 个字符，且不能包含控制字符。",
+  duplicate_name: "已存在同名配置，请使用不同的名称。",
+  bad_models: "常用模型最多 20 项，每项须为 1–200 个字符且不能包含控制字符。",
+  profile_limit: "最多保存 20 组配置，请先删除不再使用的配置。",
+  bad_profile: "配置操作无效，请选择要切换或删除的配置。",
+  profile_not_found: "指定配置不存在，请刷新配置列表后重试。",
+  storage_unavailable: PROFILE_STORAGE_ERROR,
+  storage_failed: PROFILE_STORAGE_ERROR,
   bad_test: "连接测试只接受空 JSON 对象，请重新发起测试。",
   upstream_not_configured: "尚未配置 AI 服务，请先保存地址和模型。",
   bad_summary: "实验摘要格式无效，请重新完成本地对照。",
@@ -287,34 +321,87 @@ function serveStatic(res, dist, pathname) {
 
 export function createTuningAiServer(options) {
   const {
-    dist, port = 8787, upstreamBase, timeoutMs = 120000, maxTokens = 8192,
-    fetchImpl = fetch,
+    dist, upstreamBase, timeoutMs = 120000, maxTokens = 8192,
+    fetchImpl = fetch, contentSecurityPolicy, store, desktopApiToken,
   } = options;
+  if (desktopApiToken !== undefined && (typeof desktopApiToken !== "string" ||
+      desktopApiToken.length !== 64 || /[^0-9a-f]/i.test(desktopApiToken))) {
+    throw new TypeError("桌面代理认证令牌配置无效。");
+  }
+  const desktopAuth = desktopApiToken === undefined ? null : Buffer.from(desktopApiToken);
   let model = asString(options.model), apiKey = asString(options.apiKey);
   let upstream = upstreamBase ? validateUpstream(upstreamBase) : null;
   if (upstreamBase && !upstream) throw new Error(ERROR_MESSAGES.bad_base_url);
-  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
-  const allowedOrigins = new Set([...allowedHosts].map(host => `http://${host}`));
+  // store.load() 由宿主在监听之前 await；store 不保留解密后的配置副本。
+  let profileState = options.profileState ? structuredClone(options.profileState) : {
+    profiles: upstream && model ? [{ id: randomBytes(16).toString("hex"), name: "默认配置",
+      baseUrl: upstream.href.replace(/\/+$/, ""), model, models: [model], apiKey }] : [],
+    activeProfileId: null,
+  };
+  if (!options.profileState && profileState.profiles.length) profileState.activeProfileId = profileState.profiles[0].id;
+  if (!validateProfileState(profileState)) throw new Error(ERROR_MESSAGES.bad_config);
+  const syncActive = () => {
+    const active = profileState.profiles.find(profile => profile.id === profileState.activeProfileId);
+    upstream = active ? validateUpstream(active.baseUrl) : null;
+    model = active?.model ?? ""; apiKey = active?.apiKey ?? "";
+  };
+  syncActive();
+  let activeController, closePromise, pendingSave, storageError;
+  let closing = false;
   const ready = () => Boolean(upstream && model);
   const seenHashes = new Set();
   let token = randomBytes(32).toString("hex"), revision = 0, tested = false, inFlight = false;
   const session = () => ({
     configured: ready(), token, model: model || null, upstreamHost: upstream ? upstream.host : null,
     baseUrl: upstream ? upstream.href.replace(/\/+$/, "") : "", hasKey: Boolean(apiKey), revision, tested,
+    profiles: profileState.profiles.map(({ id, name, baseUrl, model, models, apiKey }) =>
+      ({ id, name, baseUrl, model, models: [...models], hasKey: Boolean(apiKey) })),
+    activeProfileId: profileState.activeProfileId, persistence: store ? store.persistence : "session",
+    ...(storageError || store?.storageError ? { storageError: PROFILE_STORAGE_ERROR } : {}),
     estimators: Object.keys(suggestionSpecs), limits: { timeoutMs, maxInputBytes: MAX_BODY },
-    capabilities: { settings: true, test: true },
+    capabilities: { settings: true, test: true, profiles: true },
   });
+  const commitProfiles = async (res, next) => {
+    if (store?.persistence === "unavailable") { fail(res, 503, "storage_unavailable"); return; }
+    inFlight = true;
+    try {
+      if (store) {
+        pendingSave = Promise.resolve().then(() => store.save(next));
+        await pendingSave;
+      }
+      if (closing) return;
+      profileState = next; syncActive();
+      revision++; tested = false; storageError = undefined;
+      token = randomBytes(32).toString("hex");
+      json(res, 200, session());
+    } catch {
+      if (!closing) storageError = PROFILE_STORAGE_ERROR;
+      fail(res, 503, "storage_failed");
+    } finally { pendingSave = undefined; inFlight = false; }
+  };
   const server = createServer(async (req, res) => {
+    if (closing) { res.destroy(); return; }
+    if (contentSecurityPolicy) res.setHeader("Content-Security-Policy", contentSecurityPolicy);
+    // listen(0) 的实际端口才是信任边界，不能使用调用者预填的端口。
+    const port = server.address()?.port;
+    const allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`];
     const host = req.headers.host ?? "";
     const origin = req.headers.origin ?? "";
-    if (!allowedHosts.has(host)) { fail(res, 403, "bad_host"); return; }
-    if (origin && !allowedOrigins.has(origin)) { fail(res, 403, "bad_origin"); return; }
+    if (!allowedHosts.includes(host)) { fail(res, 403, "bad_host"); return; }
+    if (origin && !allowedHosts.some(host => origin === `http://${host}`)) { fail(res, 403, "bad_origin"); return; }
     const url = new URL(req.url ?? "/", `http://${host}`);
+    if (desktopAuth && url.pathname.startsWith("/api/ai/")) {
+      const supplied = req.headers["x-quat-desktop-auth"];
+      if (typeof supplied !== "string" || Buffer.byteLength(supplied) !== desktopAuth.length ||
+          !timingSafeEqual(Buffer.from(supplied), desktopAuth)) {
+        fail(res, 403, "desktop_auth"); return;
+      }
+    }
     if (url.pathname === "/api/ai/session" && req.method === "GET") {
       json(res, 200, session());
       return;
     }
-    if (["/api/ai/config", "/api/ai/test", "/api/ai/advise"].includes(url.pathname)) {
+    if (["/api/ai/config", "/api/ai/profiles", "/api/ai/test", "/api/ai/advise"].includes(url.pathname)) {
       if (req.method !== "POST") { fail(res, 405, "method"); return; }
       if (req.headers["x-tuning-session"] !== token) { fail(res, 403, "session"); return; }
       if (!/^application\/json(?:\s*;|$)/i.test(String(req.headers["content-type"] ?? ""))) {
@@ -324,30 +411,64 @@ export function createTuningAiServer(options) {
       try { text = await readBody(req); } catch { fail(res, 400, "bad_body"); return; }
       // readBody 期间可能已保存新配置，旧令牌不能借慢请求穿过这道校验。
       if (req.headers["x-tuning-session"] !== token) { fail(res, 403, "session"); return; }
-      if (res.destroyed) return;
+      if (closing || res.destroyed) return;
       try { payload = JSON.parse(text); } catch { fail(res, 400, "bad_body"); return; }
       if (url.pathname === "/api/ai/config") {
         if (inFlight) { fail(res, 409, "busy"); return; }
-        if (!fields(payload, ["baseUrl", "model"], ["apiKey"])) { fail(res, 400, "bad_config"); return; }
+        if (!fields(payload, ["baseUrl", "model"], ["apiKey", "profileId", "name", "models"]) ||
+            Object.hasOwn(payload, "profileId") && payload.profileId !== null && !validLabel(payload.profileId, 80)) {
+          fail(res, 400, "bad_config"); return;
+        }
+        const targetId = Object.hasOwn(payload, "profileId") ? payload.profileId : profileState.activeProfileId;
+        const target = profileState.profiles.find(profile => profile.id === targetId);
+        if (targetId !== null && !target) { fail(res, 400, "profile_not_found"); return; }
+        if (!target && profileState.profiles.length >= 20) { fail(res, 400, "profile_limit"); return; }
         const nextUpstream = validateUpstream(payload.baseUrl);
         if (!nextUpstream) { fail(res, 400, "bad_base_url"); return; }
-        const nextModel = asString(payload.model);
-        if (!nextModel || nextModel.length > 200 || /[\u0000-\u001f\u007f]/.test(payload.model)) {
-          fail(res, 400, "bad_model"); return;
+        const nextBaseUrl = nextUpstream.href.replace(/\/+$/, "");
+        if (!validLabel(payload.model, 200)) { fail(res, 400, "bad_model"); return; }
+        const hasApiKey = Object.hasOwn(payload, "apiKey");
+        if (hasApiKey && !validKey(payload.apiKey)) { fail(res, 400, "bad_key"); return; }
+        // 用 syncActive 读取保存值的同一规则比较实际生效的根地址。
+        if (target?.apiKey && !hasApiKey && validateUpstream(target.baseUrl).href !== validateUpstream(nextBaseUrl).href) {
+          fail(res, 400, "base_url_key_required"); return;
         }
-        if (Object.hasOwn(payload, "apiKey") && (typeof payload.apiKey !== "string" ||
-            payload.apiKey.length > 8192 || /[^\x20-\x7e]/.test(payload.apiKey))) {
-          fail(res, 400, "bad_key"); return;
+        if (Object.hasOwn(payload, "name") && !validLabel(payload.name, 80)) { fail(res, 400, "bad_name"); return; }
+        if (Object.hasOwn(payload, "models") && !validModels(payload.models)) { fail(res, 400, "bad_models"); return; }
+        let name = Object.hasOwn(payload, "name") ? payload.name.trim() : target?.name;
+        if (!name) {
+          name = "默认配置";
+          for (let i = 2; profileState.profiles.some(profile => nameKey(profile.name) === nameKey(name)); i++) name = `配置 ${i}`;
         }
-        const nextKey = Object.hasOwn(payload, "apiKey") ? asString(payload.apiKey) : apiKey;
-        if (nextUpstream.href !== upstream?.href || nextModel !== model || nextKey !== apiKey) {
-          upstream = nextUpstream; model = nextModel; apiKey = nextKey;
-          revision++; tested = false;
+        if (profileState.profiles.some(profile => profile.id !== targetId && nameKey(profile.name) === nameKey(name))) {
+          fail(res, 400, "duplicate_name"); return;
         }
-        token = randomBytes(32).toString("hex");
-        json(res, 200, session());
+        const nextProfile = {
+          id: target?.id ?? randomBytes(16).toString("hex"), name,
+          baseUrl: nextBaseUrl, model: payload.model.trim(),
+          models: Object.hasOwn(payload, "models") ? [...new Set(payload.models.map(model => model.trim()))] : target?.models ?? [payload.model.trim()],
+          apiKey: hasApiKey ? payload.apiKey.trim() : target?.apiKey ?? "",
+        };
+        await commitProfiles(res, {
+          profiles: target ? profileState.profiles.map(profile => profile.id === targetId ? nextProfile : profile) : [...profileState.profiles, nextProfile],
+          activeProfileId: nextProfile.id,
+        });
         return;
       }
+      if (url.pathname === "/api/ai/profiles") {
+        if (inFlight) { fail(res, 409, "busy"); return; }
+        if (!fields(payload, ["action", "id"]) || !["select", "delete"].includes(payload.action) || !validLabel(payload.id, 80)) {
+          fail(res, 400, "bad_profile"); return;
+        }
+        const index = profileState.profiles.findIndex(profile => profile.id === payload.id);
+        if (index < 0) { fail(res, 400, "profile_not_found"); return; }
+        const profiles = payload.action === "delete" ? profileState.profiles.filter(profile => profile.id !== payload.id) : [...profileState.profiles];
+        const activeProfileId = payload.action === "select" ? payload.id : profileState.activeProfileId === payload.id
+          ? profiles[index % (profiles.length || 1)]?.id ?? null : profileState.activeProfileId;
+        await commitProfiles(res, { profiles, activeProfileId });
+        return;
+      }
+      if (inFlight) { fail(res, 429, "busy"); return; }
       const isTest = url.pathname === "/api/ai/test";
       if (!ready()) { fail(res, 503, "upstream_not_configured"); return; }
       let summaryText, summary;
@@ -362,7 +483,6 @@ export function createTuningAiServer(options) {
         try { summary = JSON.parse(summaryText); } catch { fail(res, 400, "bad_summary"); return; }
         if (!validateAiSummary(summary)) { fail(res, 400, "bad_summary"); return; }
       }
-      if (inFlight) { fail(res, 429, "busy"); return; }
       if (!isTest && seenHashes.has(payload.summarySha256)) { fail(res, 409, "summary_replayed"); return; }
       if (!isTest && seenHashes.size >= MAX_SUMMARIES) { fail(res, 429, "summary_limit"); return; }
       const estimator = summary?.estimator ?? "mahony";
@@ -370,10 +490,12 @@ export function createTuningAiServer(options) {
       const allowedKeys = keys.join("/");
       const bounds = keys.map(key => `${key}: ${ranges[key][0]}≤min≤max≤${ranges[key][1]}`).join("；");
       const controller = new AbortController();
+      activeController = controller;
       let timedOut = false;
       const disconnect = () => { if (!res.writableEnded) controller.abort(); };
       res.once("close", disconnect);
       const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+      controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
       if (isTest) tested = false;
       else seenHashes.add(payload.summarySha256);
       inFlight = true;
@@ -460,7 +582,7 @@ export function createTuningAiServer(options) {
           : timedOut ? "timeout" : controller.signal.aborted ? "cancelled" : "upstream_unreachable", true);
       } finally {
         clearTimeout(timer);
-        res.off("close", disconnect); inFlight = false;
+        res.off("close", disconnect); inFlight = false; activeController = undefined;
       }
       return;
     }
@@ -470,16 +592,32 @@ export function createTuningAiServer(options) {
     }
     fail(res, 404, "not_found");
   });
-  return { server, get session() { return token; }, get ready() { return ready(); } };
+  // 宿主退出时先中止上游，再关闭入站连接；不能等待长请求自然超时。
+  const close = () => {
+    if (closePromise) return closePromise;
+    closing = true;
+    activeController?.abort();
+    upstream = null; model = ""; apiKey = ""; token = ""; tested = false;
+    profileState = { profiles: [], activeProfileId: null };
+    seenHashes.clear();
+    const stopped = new Promise((resolveClose, reject) => {
+      server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : resolveClose());
+      server.closeAllConnections();
+    });
+    // 已开始的原子保存需落定，避免宿主退出截断 rename；迟到结果不复活内存。
+    closePromise = Promise.all([stopped, pendingSave?.catch(() => {})]).then(() => {});
+    return closePromise;
+  };
+  return { server, close, get session() { return token; }, get ready() { return ready(); } };
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-  const dist = resolve(process.env.TUNING_AI_DIST ?? join(root, "dist"));
+  const dist = resolve(process.env.TUNING_AI_DIST ?? join(root, "dist-desktop"));
   const port = Number(process.env.TUNING_AI_PORT ?? 8787);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("TUNING_AI_PORT 非法");
-  const { server, ready } = createTuningAiServer({
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("TUNING_AI_PORT 非法");
+  const proxy = createTuningAiServer({
     dist,
     port,
     upstreamBase: process.env.TUNING_AI_BASE_URL ?? "",
@@ -488,8 +626,11 @@ if (isMain) {
     timeoutMs: Number(process.env.TUNING_AI_TIMEOUT_MS ?? 120000),
     maxTokens: Number(process.env.TUNING_AI_MAX_TOKENS ?? 8192),
   });
-  server.listen(port, "127.0.0.1", () => {
-    console.log(`[ai] 本机调参页：http://127.0.0.1:${port}/`);
-    console.log(ready ? "[ai] 上游已配置（Key 不显示）" : "[ai] 未配置上游；本地调参与报告仍可用");
+  proxy.server.listen(port, "127.0.0.1", () => {
+    console.log(`[ai] 本机调参页：http://127.0.0.1:${proxy.server.address().port}/`);
+    console.log(proxy.ready ? "[ai] 上游已配置（Key 不显示）" : "[ai] 未配置上游；本地调参与报告仍可用");
+  });
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => {
+    void proxy.close().catch(() => { process.exitCode = 1; });
   });
 }

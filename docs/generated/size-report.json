@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-07T08:30:55.704Z",
-  "sourceCommit": "f0b8707e93dede6e5007f448ff85d12883717c15",
-  "sourceDigest": "3a5dd2152429e17481b65af567371f6e",
-  "distHash": "9cf8bf81c4737162",
-  "buildId": "3a5dd2152429-9cf8bf81c4737162",
+  "generatedAt": "2026-12-09T09:35:46.418Z",
+  "sourceCommit": "4f41e8803a92dc06e4575c28ec63718192120b3e",
+  "sourceDigest": "6ca7e7bb3cdc6d7a7ab95e2986d89d87",
+  "distHash": "1fb2c70ab131ac45",
+  "buildId": "6ca7e7bb3cdc-1fb2c70ab131ac45",
   "driftProblems": [],
   "note": "体积归因用的是一次**带 sourcemap 的独立重建**（临时目录，测完即删），不修改 dist/；chunk 级 raw/gzip 与 dist/ 同源同配置。",
   "chunks": [
@@ -16,81 +16,67 @@
       "gzip": 121254
     },
     {
-      "name": "index-1Xk_Yj_8.js",
-      "file": "assets/index-1Xk_Yj_8.js",
+      "name": "index-BtfVLzvZ.js",
+      "file": "assets/index-BtfVLzvZ.js",
       "kind": "main",
-      "raw": 168627,
-      "gzip": 63218
+      "raw": 167903,
+      "gzip": 62943
     },
     {
-      "name": "teaching-ui-DH9Fh76x.js",
-      "file": "assets/teaching-ui-DH9Fh76x.js",
+      "name": "teaching-ui-BsBHgnrf.js",
+      "file": "assets/teaching-ui-BsBHgnrf.js",
       "kind": "lazy-teaching-ui",
       "raw": 128931,
-      "gzip": 44383
+      "gzip": 44382
     },
     {
-      "name": "worker-core-Bfc7ZS7v.js",
-      "file": "assets/worker-core-Bfc7ZS7v.js",
+      "name": "worker-core-Mx36WcLF.js",
+      "file": "assets/worker-core-Mx36WcLF.js",
       "kind": "main",
-      "raw": 107252,
-      "gzip": 38201
+      "raw": 107249,
+      "gzip": 38198
     },
     {
-      "name": "tuning-core-CMT3uwO-.js",
-      "file": "assets/tuning-core-CMT3uwO-.js",
-      "kind": "lazy-tuning-core",
-      "raw": 59928,
-      "gzip": 21129
-    },
-    {
-      "name": "diagnostics-ui-usUXiqIu.js",
-      "file": "assets/diagnostics-ui-usUXiqIu.js",
+      "name": "diagnostics-ui-BZJqm8f5.js",
+      "file": "assets/diagnostics-ui-BZJqm8f5.js",
       "kind": "lazy-diagnostics-ui",
       "raw": 55946,
       "gzip": 18862
     },
     {
-      "name": "tuning-ui-COy6_Eqf.js",
-      "file": "assets/tuning-ui-COy6_Eqf.js",
-      "kind": "lazy-tuning-ui",
-      "raw": 35299,
-      "gzip": 14770
-    },
-    {
-      "name": "runner-BvFafkuq.js",
-      "file": "assets/runner-BvFafkuq.js",
+      "name": "runner-f2eVwCmt.js",
+      "file": "assets/runner-f2eVwCmt.js",
       "kind": "shared-runner",
-      "raw": 13779,
-      "gzip": 5516
+      "raw": 13772,
+      "gzip": 5511
     },
     {
-      "name": "tools-ui-CiE9eNSL.js",
-      "file": "assets/tools-ui-CiE9eNSL.js",
+      "name": "tools-ui-cVY24qyj.js",
+      "file": "assets/tools-ui-cVY24qyj.js",
       "kind": "lazy-tools-ui",
       "raw": 9170,
-      "gzip": 4541
+      "gzip": 4540
     },
     {
-      "name": "app-shared-BT4V40gj.js",
-      "file": "assets/app-shared-BT4V40gj.js",
+      "name": "app-shared-BB6Ka-D9.js",
+      "file": "assets/app-shared-BB6Ka-D9.js",
       "kind": "shared-app",
       "raw": 9514,
       "gzip": 3808
     },
     {
-      "name": "comparison.worker-Bsh6hX6q.js",
-      "file": "assets/comparison.worker-Bsh6hX6q.js",
+      "name": "comparison.worker-ZlEVEruF.js",
+      "file": "assets/comparison.worker-ZlEVEruF.js",
       "kind": "worker-entry",
       "raw": 1988,
-      "gzip": 987
+      "gzip": 988
     },
     {
-      "name": "batch.worker-CavbNQau.js",
-      "file": "assets/batch.worker-CavbNQau.js",
+      "name": "batch.worker-2afpCkeP.js",
+      "file": "assets/batch.worker-2afpCkeP.js",
       "kind": "worker-entry",
       "raw": 1352,
-      "gzip": 676
+      "gzip": 677
     },
     {
       "name": "sw.js",
@@ -98,25 +84,18 @@
       "kind": "service-worker",
       "raw": 1402,
       "gzip": 661
-    },
-    {
-      "name": "tuning.worker-ClCdqmBk.js",
-      "file": "assets/tuning.worker-ClCdqmBk.js",
-      "kind": "worker-entry",
-      "raw": 114,
-      "gzip": 112
     }
   ],
   "totals": {
-    "gzipSum": 338118,
-    "rawSum": 1076682,
-    "files": 14
+    "gzipSum": 301824,
+    "rawSum": 980607,
+    "files": 11
   },
   "mainAttribution": {
     "groups": [
       {
         "group": "装配层(main.ts)",
-        "sourceBytes": 381497
+        "sourceBytes": 381786
       },
       {
         "group": "场景渲染",
@@ -131,7 +110,7 @@
       {
         "module": "main.ts",
         "group": "装配层(main.ts)",
-        "bytes": 381497
+        "bytes": 381786
       },
       {
         "module": "scene/quatview.ts",
