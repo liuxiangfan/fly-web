@@ -49,6 +49,16 @@ test("CORE addAll 失败不被空 catch 吞掉", () => {
   assert.doesNotMatch(install, /\.catch\s*\(\s*\(\)\s*=>\s*(?:undefined|\{\s*\})\s*\)/);
   assert.doesNotMatch(install, /catch\s*\(\)\s*\{\s*\}/);
 });
+test("v6 控制新版页面时，四份教学目录都绕过旧键，并由 v7 按相同 URL 预缓存", () => {
+  const [cache, ...core] = runInNewContext(`${sw}\n;[CACHE, ...CORE]`, { self: { addEventListener() {} } });
+  assert.equal(cache, "quat-demo-v7");
+  const files = ["experiments", "challenges", "tour", "activities"];
+  assert.deepEqual(core.filter((path) => path.startsWith("/data/")).sort(),
+    files.map((name) => `/data/${name}.json?v=7`).sort());
+  assert.ok(main.includes('new URL(`data/${file}?v=7`, document.baseURI)'));
+  for (const name of files.slice(0, 3)) assert.ok(main.includes(`fetchCatalog("${name}.json",`));
+  assert.ok(read("src/ui/learning-panel.ts").includes('"data/activities.json?v=7"'));
+});
 test("activate 只清 quat-demo- 前缀旧缓存", () => {
   assert.match(activate, /k !== CACHE && k\.startsWith\("quat-demo-"\)/);
   assert.doesNotMatch(activate, /filter\(\(k\) => k !== CACHE\)/);
@@ -109,8 +119,9 @@ test("横幅严格绑定 waiting worker，点击发 SKIP_WAITING；无 waiting �
   assert.match(swRegistration, /w\.postMessage\("SKIP_WAITING"\)/);
   assert.match(swRegistration, /\} else \{[\s\S]*void registration\.update\(\)/);
 });
-test("首次联网后在空闲时预热诊断与导出懒模块", () => {
+test("首次联网后在空闲时预热工作区、诊断与导出懒模块", () => {
   assert.match(swRegistration, /idlePrefetch[\s\S]*Promise\.allSettled\(\[/);
+  assert.match(swRegistration, /import\("\.\/ui\/workspace-ui"\)/);
   assert.match(swRegistration, /import\("\.\/ui\/telemetry-diagnostics-ui"\)/);
   assert.match(swRegistration, /import\("\.\/ui\/export-dialog"\)/);
   assert.match(swRegistration, /navigator\.serviceWorker\.ready\.then\(preheat\)/);

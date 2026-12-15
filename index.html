@@ -30,6 +30,7 @@
       <button id="btn-share" class="btn" title="把当前面板状态编码进链接复制">分享</button>
       <button id="btn-export" class="btn" title="导出本轮姿态记录为 CSV（含算法参数头部）">导出 CSV</button>
       <button id="btn-docs" class="btn" title="文档（Esc 关闭）">文档</button>
+      <button id="btn-doc-return" class="btn hidden" type="button" title="返回刚才的教材章节和阅读位置">返回教材</button>
     </div>
   </header>
 
@@ -92,6 +93,12 @@
         <button type="button" class="pt-btn" id="panel-expand-all">全部展开</button>
         <button type="button" class="pt-btn" id="panel-collapse-all">全部收起</button>
       </div>
+      <div class="workspace-switch" role="group" aria-label="工作模式">
+        <button type="button" class="workspace-tab" data-workspace="learn" aria-pressed="false" title="引导、模型与关键读数">学习</button>
+        <button type="button" class="workspace-tab" data-workspace="experiment" aria-pressed="false" title="参数、实验与对照">实验</button>
+        <button type="button" class="workspace-tab" data-workspace="analyze" aria-pressed="false" title="回看、时间轴与 ESKF">分析</button>
+        <button type="button" class="workspace-note" id="workspace-note" disabled>完整工作台</button>
+      </div>
       <button type="button" class="btn" id="btn-tuning-open" aria-haspopup="dialog" aria-controls="tuning-workbench">调参工作台</button>
       <div class="task-strip hidden" id="task-strip" role="region" aria-label="当前学习任务"></div>
       <div class="param-feedback hidden" id="param-feedback" role="status" aria-live="polite"></div>
@@ -113,6 +120,7 @@
           </div>
           <div class="tour-body" id="tour-body"></div>
           <div class="tour-look" id="tour-look"></div>
+          <output id="tour-drift" class="mono" hidden></output>
           <div class="tour-progress" role="presentation"><i id="tour-bar"></i></div>
           <button class="btn tour-doc hidden" type="button" id="tour-doc"></button>
           <div class="row btn-row tour-foot">
@@ -124,7 +132,7 @@
       </section>
       <div class="row section-algo model-choice">
         <label for="source-select">模型姿态来源</label>
-        <select id="source-select" title="五种算法同时解算；只切换模型显示">
+        <select id="source-select" title="五种算法同时解算，闭环开启时所选姿态也用于控制反馈">
           <option value="truth">真实姿态</option>
           <option value="pure">纯陀螺仪积分</option>
           <option value="comp">互补滤波</option>
@@ -185,6 +193,7 @@
           <div class="ov-chip hidden" id="replay-status"></div>
           <details id="replay-options">
             <summary>回放选项</summary>
+            <p class="hint" id="replay-counts"></p>
             <div class="row">
               <label for="replay-speed">倍速</label>
               <select id="replay-speed">
@@ -234,6 +243,7 @@
             批量评测复用与在线仿真完全相同的无 DOM 运行内核：同一批 seed 下五种算法吃同一份 IMU，
             P50/P95 与“未收敛率”比单次 RMSE 更能代表稳定表现。运行期间页面会分片让出主线程。
           </p>
+          <button type="button" class="btn" id="btn-history" aria-haspopup="dialog" aria-controls="history-dialog">实验记录与比较</button>
           <div class="row btn-row">
             <button class="btn" id="btn-archive-export">导出配置档案 JSON（含本轮统计）</button>
             <button class="btn" id="btn-archive-import">导入配置档案…</button>
@@ -323,7 +333,7 @@
         <div class="row check-row">
           <label><input type="checkbox" id="raw-record-toggle" /> 记录全帧源 IMU（默认关；启用后导出弹窗多一档「全帧源 IMU」）</label>
         </div>
-        <p class="hint">曲线与评测表是 25 Hz 滚动记录；全帧记录按数据源真实帧率（模拟 500 Hz / 串口跟随固件）保存，上限 30000 帧 ≈ 60 s @500 Hz，超出裁掉最早的 5000 帧。它用于「导出→回放」与逐帧分析，CSV 体积明显更大，默认关闭。</p>
+        <p class="hint">曲线按 25 Hz 滚动记录，评测表从复位起累计；全帧记录按数据源真实帧率（模拟 500 Hz / 串口跟随固件）保存，上限 30000 帧 ≈ 60 s @500 Hz，超出裁掉最早的 5000 帧。它用于「导出→回放」与逐帧分析，CSV 体积明显更大，默认关闭。</p>
         <div class="sub-group">
           <b>加速度计六面校准（可搬运到固件的模型）</b>
           <p class="hint">把机体六个轴向依次朝下、静止后点对应按钮：每次取最近 0.5 s 的均值并检查静止（|ω|&lt;3°/s）。
@@ -501,9 +511,9 @@
           <p class="hint">器件级非理想：<b>量程饱和</b>把读数削平在 ±量程（剧烈机动时姿态大幅跑偏，曲线看不出「我削顶了」）；<b>刻度误差 / 安装失准</b>是速率相关误差——卡尔曼的零偏状态吸收不了它（零偏是常数项，它是 ω 的函数）；<b>群延迟</b>让算法拿到过时的数据，姿态滞后约 ω·τ；<b>传感器带宽</b>是一阶抗混叠低通（衰减高频振动、同时带来相位滞后）；<b>三路延迟差</b>让陀螺提前、磁滞后、加计取基准，演示「三路时间戳不同步」比整帧延迟更接近真实；<b>传感器采样率</b>低于仿真步长时用零阶保持（算法看到的样本数就是器件采样数），且每样本白噪声 σ 按 <span class="mono">√(fs/500)</span> 一并换算——噪声密度是器件的物理属性，降采样只应减少样本数，不该凭空放大噪声幅度。</p>
         <div class="slider-row with-inputs">
           <label>机动线加速度</label>
-          <input type="range" id="imu-lin-accel" min="0" max="5" step="0.1" value="1" />
+          <input type="range" id="imu-lin-accel" min="0" max="8" step="0.1" value="1" />
           <input type="number" class="num-input" data-num="imu-lin-accel" step="any" />
-          <input type="number" class="step-input" data-step="imu-lin-accel" min="0.001" max="2.5" title="滑杆步距" />
+          <input type="number" class="step-input" data-step="imu-lin-accel" min="0.001" max="4" title="滑杆步距" />
           </div>
         <div class="slider-row with-inputs">
           <label>电机振动</label>
@@ -603,7 +613,7 @@
         <div class="row">
           <label for="mag-mode">磁修正形态</label>
           <select id="mag-mode">
-            <option value="yaw" selected>简化：磁只约束偏航</option>
+            <option value="yaw" selected>简化：以航向修正为主</option>
             <option value="full">完整 MARG：磁倾角补偿</option>
           </select>
         </div>
@@ -758,19 +768,20 @@
       <section class="panel-section section-secondary section-diagnostics collapsed" data-section="diagnostics" id="sec-diagnostics">
         <h2 class="panel-head"><button type="button" class="panel-toggle" aria-expanded="false" aria-controls="body-diagnostics"><span class="ph-title">教学诊断</span><span class="ph-summary" id="sum-diagnostics">按需开启 · 默认零采集</span><span class="ph-chev" aria-hidden="true"></span></button></h2>
         <div class="panel-body" id="body-diagnostics">
-        <p class="hint">以下功能默认不加载、不采样。首次点击对应按钮才下载模块并开始记录；关闭页面或重置实验会清理缓冲。</p>
+        <p class="hint">「误差与可观性」和「事件时间轴」定位到玻璃盒。历史回看、ESKF 和 Mahony 手算需单独开启采集，重置实验会清空记录。</p>
         <div class="row btn-row" role="group" aria-label="教学诊断功能">
-          <button type="button" class="btn" id="btn-diag-obs" aria-pressed="false">误差与可观性</button>
-          <button type="button" class="btn" id="btn-diag-events" aria-pressed="false">事件时间轴</button>
+          <button type="button" class="btn" id="btn-diag-obs">误差与可观性</button>
+          <button type="button" class="btn" id="btn-diag-events">事件时间轴</button>
           <button type="button" class="btn" id="btn-diag-review" aria-pressed="false">历史回看</button>
           <button type="button" class="btn" id="btn-diag-eskf" aria-pressed="false">ESKF 单步解剖</button>
+          <button type="button" class="btn" id="btn-diag-mahony" aria-pressed="false">Mahony 手算</button>
         </div>
         <div class="row btn-row" role="group" aria-label="只读实验报告">
           <button type="button" class="btn" id="btn-diag-report">实验报告</button>
           <button type="button" class="btn" id="btn-diag-report-import">导入报告</button>
           <input type="file" id="report-file" accept=".json,application/json" class="hidden" />
         </div>
-        <div class="diag-status dim" id="diag-status" role="status" aria-live="polite">未开启任何诊断：实时路径不记录事件、回看帧或 ESKF 快照。</div>
+        <div class="diag-status dim" id="diag-status" role="status" aria-live="polite">单帧手算：选 Mahony，同时开启「历史回看」和「Mahony 手算」。运行几帧后点「回看模式」查看手算。</div>
         <div id="diag-obs-host"></div>
         <div id="diag-events-host"></div>
         <div id="diag-review-host"></div>
@@ -800,9 +811,9 @@
         <div id="challenge-list"></div>
         <div class="challenge-note hidden" id="challenge-note"></div>
         <p class="hint">
-          三道有唯一答案的小任务：点「开始」装载现场，自己调参数跑够 15 秒，再点「结算」——
+          点「开始」装载题目，调参后至少积累 375 个样本（15 秒），再点「结算」。
           评分读的是「本轮评测」里同一个 RMSE，不是自我感觉。目标与提示写在每道题里。
-          真实 IMU / 离线回放模式下停用（那时没有真值，评分口径不成立）。
+          真实 IMU 与离线回放不参与仿真挑战评分。
         </p>
       </div>
       </section>
@@ -816,25 +827,19 @@
         <div class="row">
           <label for="ins-scale">量程</label>
           <select id="ins-scale">
-            <option value="auto" selected>自动（跟随最大漂移）</option>
+            <option value="auto" selected>自动（跟随最大水平位移）</option>
             <option value="5">固定 5 m</option>
             <option value="20">固定 20 m</option>
             <option value="100">固定 100 m</option>
             <option value="1000">固定 1000 m</option>
           </select>
         </div>
-        <canvas id="ins-canvas" width="640" height="460" role="img" aria-label="位置漂移俯视图：五种算法从原点出发的北-东轨迹，量程随最大漂移自适应"></canvas>
+        <canvas id="ins-canvas" width="640" height="460" role="img" aria-label="位置俯视图：北向上、东向右，平动仿真的白线为真值轨迹"></canvas>
         <div class="ins-readout" id="ins-readout"></div>
         <p class="hint">
-          把每种算法的姿态估计代入<b>捷联力学编排</b>（比力转到导航系、加重力、积分两次）得到位置。
-          本装置只模拟姿态、不模拟平动，所以<b>真值位置恒在原点</b>——图上任何偏移都纯粹来自解算误差与观测污染。
-          这正是真实惯导里最难对付的那部分：陀螺零偏 b 让倾角误差按 b·t 增长，水平加速度 ≈ g·b·t，
-          位置就按 <b>⅙·g·b·t³</b> 长——所以纯惯导几分钟能跑出几公里。<br />
-          两个必须说明的点：<b>①偏航误差不产生位置漂移</b>（绕重力轴转不会把重力投错方向，图上只有倾角误差在作怪）；
-          <b>②本装置未模拟真实垂直通道的正反馈不稳定</b>（当前只用常量重力做双重积分，垂直漂移来自姿态/观测误差；
-          真实系统必须用气压计/GNSS 高度约束）——
-          表格里单列出垂直漂移就是为了让这件事看得见。真实串口 / 回放模式下加速度计噪声会被积分两次，
-          漂移量级会大得离谱，那不是 bug，是「开环惯导+廉价 MEMS」的真实写照。
+          水平和垂直位移从开启积分时算起，垂直向下为正。<b>位置误差</b>是估计与同时刻真值的三维距离。<br />
+          普通仿真的真值在原点，平动剧本的真值沿白线移动。串口与回放缺少位置真值，误差显示为「—」。
+          无平动时，未修正的倾角零偏 b 可使水平误差近似按 <b>⅙·g·b·t³</b> 增长。
         </p>
       </div>
       </section>
@@ -882,7 +887,7 @@
           <p class="hint">S³ 剖面里，横轴是实部方向，青点是 q，品红点是 −q。青点与 +1 的圆心角 θ 是半角；同轴转动时，从 +1 走半圈到 −1（θ = 180°），小四轴正好转一整圈。上方的立体投影把这两个点投到 w=0 的三维空间。</p>
           <p class="hint">
             三个按钮令 q 分别右乘 i、j、k，即绕当前机体 x、y、z 轴转 180°。重置后先按 i 再按 j 得 +k；交换顺序得 −k：四轴朝向相同，四元数读数不同。
-            要看双重覆盖，先重置，再连按同一按钮：两次（360°）姿态复原而 q = −1，四次（720°）q 才回到 +1。「累计旋转」加的是每次的转角，不是起点到终点的夹角。
+            要看双重覆盖，先重置，再连按同一按钮，分别在两次（360°）和四次（720°）时核对四轴朝向和 q 的符号。「累计旋转」记录每一步走过的转角。
             「重置」回单位姿态并清空两条轨迹。详见文档·数学原理「立体投影」。
           </p>
         </div>
@@ -950,6 +955,7 @@
         <button type="button" class="cb-chip active" data-chart="err" aria-pressed="true">误差</button>
         <button type="button" class="cb-chip" data-chart="imu" aria-pressed="false">IMU 波形</button>
       </div>
+      <button type="button" class="cb-chip chart-zoom" id="btn-chart-zoom" aria-pressed="false" title="在 30 秒与 10 秒时间窗之间切换，不删除数据">放大曲线</button>
       <span class="cb-meta mono" id="charts-meta">窗口 30 s · 25 Hz</span>
     </div>
 
@@ -1017,6 +1023,7 @@
   <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title">
     <h2 id="export-title">导出本轮记录</h2>
     <p class="dlg-meta mono" id="export-meta">—</p>
+    <div id="export-pending" class="dlg-opts"></div>
     <div class="dlg-opts" role="radiogroup" aria-label="导出内容">
       <label class="dlg-opt">
         <input type="radio" name="export-scope" value="angles" checked />
@@ -1036,14 +1043,14 @@
         <input type="radio" name="export-scope" value="raw" />
         <span class="dlg-body">
           <b>全帧源 IMU</b>
-          <span class="dlg-sub">按真实帧率导出 t + 九轴源读数（原始或校准后，随来源自动标注 <code># imu=</code>；需先在 IMU 面板打开「记录全帧源 IMU」；文件可直接用「导入回放」喂回）</span>
+          <span class="dlg-sub">先在 IMU 面板打开「记录全帧源 IMU」。按源帧率导出时间与 IMU 读数，缺磁留空，有完整参考时附四元数。<code># imu=</code> 标明原始或校准后，可直接回放。</span>
         </span>
       </label>
     </div>
     <label class="dlg-extra">
       <input type="checkbox" id="export-imu" />
       <span class="dlg-body">
-        <b>原始 IMU 六/九轴</b>
+        <b>源 IMU 六/九轴</b>
         <span class="dlg-sub">陀螺 °/s、加计 m/s²、磁力计 μT 各三轴（+9 列）。勾上后这份文件可以再用「导入 IMU 日志回放」喂回装置，形成闭环。</span>
       </span>
     </label>
@@ -1051,7 +1058,7 @@
       <input type="checkbox" id="export-imu-calibrated" />
       <span class="dlg-body">
         <b>IMU 列写成校准后的值</b>
-        <span class="dlg-sub">仅在勾选上一项时生效。写 <span class="mono"># imu=calibrated</span> 元数据，回放时自动关闭校准以免二次校准；默认（不勾）写原始读数并标注 <span class="mono"># imu=raw</span>。</span>
+        <span class="dlg-sub">仅在勾选上一项时生效。写 <span class="mono"># imu=calibrated</span> 元数据，回放时自动关闭校准以免二次校准；默认保留源快照，按来源标注 <span class="mono">raw</span> 或 <span class="mono">calibrated</span>。</span>
       </span>
     </label>
     <p class="dlg-count mono" id="export-count">将导出 24 列</p>
@@ -1072,6 +1079,21 @@
        离线预热覆盖曾联网访问后已缓存的懒模块；首次离线不承诺。 -->
   <div id="sw-banner" class="ov-chip" hidden role="status"
        style="position:fixed;bottom:8px;left:8px">发现新版本。<button class="btn primary" id="sw-update">重新加载以更新</button></div>
+  <dialog class="export-dialog" id="history-dialog" aria-labelledby="history-title">
+    <div class="history-line"><h2 id="history-title">实验记录与比较</h2><form method="dialog"><button class="btn" id="history-close">关闭</button></form></div>
+    <p class="hint">在本机保存配置、结果和笔记。原始日志请另存 CSV。浏览历史和重跑都不会改动当前实验。</p>
+    <div class="history-line">
+      <input type="text" id="history-note" maxlength="400" aria-label="本轮实验笔记" placeholder="本轮笔记，如 Kp 增大后，收敛更快吗？" />
+      <button class="btn" id="history-save">保存本轮</button>
+    </div>
+    <p id="history-status" role="status"></p>
+    <div id="history-saved" hidden>
+      <div class="history-line"><label for="history-a">A</label><select id="history-a"></select><label for="history-b">对比 B</label><select id="history-b"></select></div>
+      <div class="history-line"><button class="btn" id="history-run">隔离重跑 A</button><button class="btn" id="history-restore">恢复 A 配置并暂停</button><button class="btn" id="history-export">导出 A 只读报告</button></div>
+      <div id="history-window"><table class="metrics-table" id="history-table"></table></div>
+    </div>
+  </dialog>
+
   <!-- 只读实验报告的打印根：屏幕隐藏，打印时由报告面板填充（见 report-panel.ts） -->
   <div id="report-print-root" hidden></div>
 
@@ -1330,7 +1352,7 @@
               选择会被记住到本次会话结束，下次打开弹窗时停在同一个选项上——连着导几份不用每次重选。
               列名是「算法 id + 分量」的组合：<span class="mono">pure_qw</span>、<span class="mono">mahony_qw</span>、
               <span class="mono">kalman_qw</span> 等；参考姿态一列在模拟模式叫 <span class="mono">truth_qw</span>，
-              真实串口模式叫 <span class="mono">mahony_ref_qw</span>（真实世界没有真值，以 Mahony 为基准）。
+              带外部参考的回放用 <span class="mono">external_ref_qw</span>，无真值时的 <span class="mono">mahony_ref_qw</span> 只用于算法间比较。
               四元数与欧拉角同为 6 位小数。Esc 或「取消」关闭弹窗、不导出。</p>
           </div>
 
@@ -1424,17 +1446,16 @@
           </div>
 
 <div class="ctl-name">参数整定挑战 <span class="ctl-range">3 道题 · 开始 / 结算</span></div>
-            <p><span class="k k1">是什么</span>三道有唯一可验证答案的小任务，每题给一套现场（一键装载）与一个 RMSE 目标：
+            <p><span class="k k1">是什么</span>每道题给出固定工况与一个 RMSE 目标，达标参数可以有多组。
               ① 2°/s 零偏下把 Mahony 压到 1.65° 以内；② 强振动下把 Madgwick 压到 3.0° 以内；
               ③ 硬铁+交变干扰下把卡尔曼压到 4.5° 以内。</p>
             <p><span class="k k2">起什么作用</span>装置把参数摊开，但「调到多少算好」没人告诉你。
               评分读的是「本轮评测」里同一个 <span class="mono">ErrorTracker</span>——所以「通过」不是自我感觉良好，
               而是 RMSE 真的落到阈值以下。并且要求跑够 15 秒（375 个样本）才允许结算，防止刚点开始就交卷。
-              每题都带一条「想清楚而不是试出来」的提示（例如挑战一：只把 Kp 拉大反而更差——实测 1.86° → 1.64° 仍不达标）。</p>
-            <p><span class="k k3">改了会怎样</span>「开始」会复位到统一基线再装载（与实验库同一套 setter，可复现）；
-              每道题旁边实时显示当前 RMSE 与目标；面板标题显示「N / 3 通过」。阈值是先量后定的
-              （默认参数 1.86° 过不了、调好 1.47° 能过，两侧各留约 11% 余量以吸收随机种子带来的涨落）。
-              真实 IMU / 离线回放模式下停用——那时没有真值，评分口径不成立。</p>
+              在种子 24301、水平初态的第一题中，15 秒时只调 Kp 到 4 约为 1.75°，改为 Kp=3、Ki=0.5 约为 1.41°。</p>
+            <p><span class="k k3">改了会怎样</span>点「开始」装载题目。只调指定参数，换题、重置或改动固定工况后需要重新开始。
+              以全程 RMSE 评分，比较参数时要用相同的时间窗。第二题在 15 秒时默认设置可能过关，继续跑到 30 秒再看误差能否保持。
+              真实 IMU 和离线回放不参与仿真挑战评分。</p>
           </div>
 
           <div class="ctl">
@@ -1453,16 +1474,11 @@
             <div class="ctl-name">惯性导航（位置漂移） <span class="ctl-range">开关 + 量程 + 俯视图</span></div>
             <p><span class="k k1">是什么</span>把每种算法的姿态估计代入<b>捷联力学编排</b>（比力转到导航系、加重力、积分两次）
               得到速度与位置，并在俯视图上画出各算法从原点出发的北-东轨迹。开关默认开；量程可选自动或固定
-              （自动跟随最大漂移，固定档用来观察早期演化）。表格同时给出<b>水平漂移</b>与<b>垂直漂移</b>。</p>
-            <p><span class="k k2">起什么作用</span>回答「姿态误差到底值多少钱」。本装置只模拟姿态、真值位置恒在原点，
-              所以轨迹上任何偏移都纯粹来自解算误差与观测污染。陀螺零偏 1°/s 跑 30 秒：纯积分漂 ≈700 m、
-              互补 ≈66 m、Mahony ≈44 m、Madgwick ≈5.5 m、卡尔曼 ≈1.6 m——同一个姿态问题，
-              在位置通道被放大成两个数量级的差距。这也是「为什么真实系统离不开 GNSS/里程计」的量化答案。</p>
-            <p><span class="k k3">改了会怎样</span>关掉开关则停止积分并清零（俯视图与表格变空）；
-              切「固定 5 m」量程能把开局几秒的细节放大。两个必须知道的性质：<b>①偏航误差不产生水平漂移</b>
-              （绕重力轴转不改变重力投影，所以 IMU 模式下偏航乱漂而轨迹不动）；<b>②本装置未模拟真实垂直通道的正反馈不稳定</b>
-              （当前只用常量重力做双重积分，垂直漂移来自姿态/观测误差；真实系统必须用气压计/GNSS 高度约束）——表格单列垂直漂移只是为了不把它藏起来。
-              真实串口 / 回放模式下加计噪声被积分两次，漂移会大到离谱，那是真实写照而不是故障。</p>
+              （自动跟随最大水平位移）。表格给出水平位移、垂直位移（向下为正）和<b>三维位置误差</b>。</p>
+            <p><span class="k k2">起什么作用</span>普通姿态剧本的真值位置在原点。恒加速和协调转弯时，看估计位置与白色真值轨迹上同一时刻的位置差。
+              例如恒加速 1.5 m/s² 从静止出发，4 秒后真值位移约 12 m，理想解算下位置误差接近 0。协调转弯从向北 8 m/s 开始。</p>
+            <p><span class="k k3">改了会怎样</span>关闭后停止积分并清空轨迹。重新开启时，以该时刻为起点，仿真沿用当时真值速度。
+              切「固定 5 m」可观察早期演化。串口和日志以零初速积分，缺少位置真值时只能查看位移，不能判断实际位置误差。</p>
           </div>
 
           <div class="ctl">
@@ -1508,7 +1524,12 @@
               内存封顶且不会像固定相位抽样那样混叠周期信号——10 Hz 误差的 P95 实测与精确值一致到 4 位小数）；
               稳态窗口<b>仍按预定切点逐样本精确累计</b>，不因长跑而变粗。<b>状态行会明确标出「近似」</b>，
               不会让你把近似值当精确值用。</p>
-            <p><span class="k k3">改了会怎样</span>运行时整批交给 <b>Web Worker</b> 执行（页面不卡，可继续拖滑块看仿真）；浏览器不支持 Worker 时自动回退到主线程分片，两条路径用同一个运行内核与聚合口径，结果不会因为换了路径而变。完成后面板表格给出跨种子分布；状态行写明本次时长、稳态窗口口径与<b>实际执行路径</b>。真实 IMU / 离线回放没有真值，批量 RMSE 停用。跑完可导出配置档案保存这一轮配置与统计。</p>
+            <p><span class="k k3">改了会怎样</span>运行时整批交给 <b>Web Worker</b> 执行（页面不卡，可继续拖滑块看仿真）；浏览器不支持 Worker 时自动回退到主线程分片，两条路径用同一个运行内核与聚合口径，结果不会因为换了路径而变。完成后面板表格给出跨种子分布；状态行写明本次时长、稳态窗口口径与<b>实际执行路径</b>。批量 RMSE 使用模拟真值，真实 IMU 和日志回放时停用。跑完可导出配置档案保存这一轮配置与统计。</p>
+          </div>
+          <div class="ctl">
+            <div class="ctl-name">实验记录与比较 <span class="ctl-range">实验库分区</span></div>
+            <p>用固定参数从重置起跑，暂停后写笔记并保存本轮。重开页面选 A、B，先核对种子、初态、参考和窗口，再看高亮的参数差异及各算法均值、RMSE 和峰值（°）。「隔离重跑 A」按保存时的配置从头计算，无法重现中途调参。只有确认「恢复 A 配置并暂停」才会覆盖当前配置。</p>
+            <p>历史报告不内嵌日志。请另存原 CSV。回放区列出读取、保留和丢弃的行数。全帧记录未导出时，可取消重置或换源，先从顶栏「导出 CSV」保存。上一段暂存在内存中，关闭页面前须导出。</p>
           </div>
           <div class="ctl">
             <div class="ctl-name">配置档案 JSON <span class="ctl-range">实验库分区 · 导出/导入</span></div>
@@ -1646,7 +1667,7 @@
               成功的列映射与单位推断打在浏览器控制台。<b>时间完整性</b>：相邻帧的真实 tick 差用于推进总时间（不再被静默夹成 50 ms），
               数值积分拆成 ≤50 ms 子步；大空洞、回退、坏样本都有计数提示。<b>有效性</b>：关键列缺失或非有限的行整行拒绝，
               不会把坏样本填 0 喂进估计器；没有磁力计列时 MARG 明确无效。<b>外部真值</b>：若日志带
-              <span class="mono">truth_qw/qx/qy/qz</span>（或 <span class="mono">q_true_w…</span>）且每一帧都有，误差基准切换为物理真值，
+              <span class="mono">truth_qw/qx/qy/qz</span>、<span class="mono">external_ref_q*</span> 或 <span class="mono">q_true_w…</span>，且同一组四元数逐帧完整有效时，误差基准切换为物理真值，
               「模型姿态来源」也可切到「真实姿态」查看外部真值；
               只有部分帧有真值时不会启用，避免误差基准中途切换。此时第三面板的「真值」三条曲线也来自<b>日志真值</b>
               （重力/磁场用真值姿态投影，角速度由相邻真值姿态差分），而不是拿模拟世界冒充——模拟世界与这份日志没有对应关系。
@@ -1766,11 +1787,11 @@
             <p><span class="k k1">是什么</span><b>带宽</b>：一阶低通截止频率（Hz，0=关闭），模拟 ADC 抗混叠滤波与器件带宽；
               <b>采样率</b>：传感器实际采样率（0=跟随仿真步长；低于仿真步长时按零阶保持抽样）；
               <b>延迟差</b>：以群延迟为基准，让陀螺提前、磁滞后各 skew 毫秒（0=三路同步）；
-              <b>全帧记录</b>：按数据源真实帧率保存 t+九轴（模拟 500 Hz / 串口跟帧率），上限 30000 帧。</p>
+              <b>全帧记录</b>：按源帧率保存时间和 IMU（缺磁留空），有完整模拟真值或外部参考时附四元数，上限 30000 帧。姿态曲线按 25 Hz 记录，逐帧复现请选择全帧导出。</p>
             <p><span class="k k2">起什么作用</span>带宽展示「高频振动被衰减，但同时引入相位滞后」——它与群延迟叠加，共同吃掉控制回路的相位裕度；
               采样率把「解算频率」与「传感器采样率」分开：仿真仍 500 Hz，传感器可以只出 50 Hz 样本（零阶保持）；
               延迟差把「群延迟只是整帧延后」补成三路时间戳不同步；全帧记录为「导出→回放」和逐帧分析提供数据，
-              曲线/评测表仍是 25 Hz 滚动记录，不背这份体积。</p>
+              曲线按 25 Hz 滚动记录，评测表按曲线采样从复位起累计。导出前可查看两种记录的保留区间与丢弃数量。</p>
             <p><span class="k k3">改了会怎样</span>带宽调低（如 20 Hz）会让振动毛刺变小但机动跟随变钝；采样率降到 50 Hz 后，高于 25 Hz 的运动折回低频（混叠），
               同时低采样率本身限制跟踪；延迟差 ±10 ms 时陀螺比加计超前、磁最滞后，姿态曲线出现与转动方向相关的偏差。
               全帧导出在「导出 CSV」弹窗里多出「全帧源 IMU」一档，导出的 CSV 可直接用「导入回放」喂回。</p>
@@ -1813,9 +1834,9 @@
 
           <div class="ctl">
             <div class="ctl-name">磁修正形态：简化 / 完整 MARG <span class="ctl-range">下拉选择</span></div>
-            <p><span class="k k1">是什么</span>磁场参与修正的两种形态。<b>简化</b>（默认）：只取磁场误差的偏航分量，磁力计只用来钉住航向。<b>完整 MARG</b>：用<b>整条磁场向量</b>做误差，并把磁测量旋到世界系后丢掉水平面的东向分量、归一化成参考场（<span class="mono">b = [0, b<sub>x</sub>, 0, b<sub>z</sub>]</span>）——这是 Madgwick / Mahony 论文里的标准做法，也叫「磁倾角补偿」。</p>
-            <p><span class="k k2">起什么作用</span>参考场由测量本身构造，于是<b>参考场与实测场的倾角天然一致</b>：磁场的倾角信息用来修倾角，而不是把干扰全部塞给偏航。简化版做不到这一点，还额外依赖欧拉角（见「万向节锁的算法后果」）。</p>
-            <p><span class="k k3">改了会怎样</span>干净磁场下两者<b>完全等价</b>（自检实测均值都是 0.06°）——所以默认用更简单的那一种。把「磁干扰强度」拉到 0.5 再对比：简化版偏航均值 8.5°（峰值 20.8°），完整版 1.0°（峰值 1.7°）。硬铁未标定时完整版也更好（2.1° → 1.1°）。</p>
+            <p><span class="k k1">是什么</span>Mahony 的两种磁修正都取实测与预测<b>单位磁向量</b>的叉积，权重同为 0.5。简化模式使用固定参考场，只叠加机体 z 分量。完整 MARG 由测量构造含磁倾角的参考场，叠加三个分量。</p>
+            <p><span class="k k2">起什么作用</span>水平时 z 分量主要修正偏航。倾斜时机体 z 轴与重力轴不同，完整模式也会修正倾角。简化模式的欧拉航向仅供读数。</p>
+            <p><span class="k k3">改了会怎样</span>自检在复合机动、种子 42、500 Hz、关闭启动渐变、运行 16 s 并跳过前 5 s 的条件下比较<b>姿态总角误差</b>。无扰动时简化与完整模式均值分别为 0.054°、0.059°。仅加交变干扰 0.5 时，均值分别为 0.310°、0.982°，峰值为 0.931°、1.703°。这个工况下简化模式误差较小。</p>
           </div>
 
           <div class="ctl">
@@ -1847,7 +1868,7 @@
             <div class="ctl-name">加速度计观测门控 <span class="ctl-range">开关</span></div>
             <p><span class="k k1">是什么</span>互补 / Mahony / Madgwick 三家共用的「观测可信度判断」：<b>幅度门控</b>（‖a‖ 偏离 g 超 35%）+ <b>方向门控</b>（实测重力方向与预测方向夹角超 20°）双层拒收。启动 ramp 期间自动关闭（否则初始偏差会被拒收卡死）。</p>
             <p><span class="k k2">起什么作用</span>机动线加速度污染观测时，垂直方向的污染对向量模长只有二阶影响（4 m/s² 侧向 → 范数仅偏 8%），幅度门控看不见它——<b>方向门控才是主手段</b>。被拒的一帧退化为纯陀螺积分，用短期精度换长期稳健。卡尔曼另有自己的 40° 新息门控，不受此开关影响。</p>
-            <p><span class="k k3">改了会怎样</span>用「方向门控救场」实验：默认基线（种子 24301、500 Hz、水平初态；线加速度 4 m/s²、零偏 1°/s、陀螺噪声 0.2°/s、加计噪声 0.1 m/s²、振动 0.1、磁噪声 0.8 μT；磁修正与启动 ramp 开、恢复窗关、方向阈值 20°、幅度阈值 35%），只开/关门控。20 s 内 Mahony 全程 RMSE 约 15.2°→12.5°（降幅约 2.7°），开侧拒绝 8272 帧，关侧 0 帧；两侧峰值仍约 57.6°。这只是有限窗口改善，不保证误差归零；同条件 10 s 窗口降幅约 0.6°。高频振动是零均值污染，门控可能误伤——这也是 Fusion 类库设置「恢复窗」的原因；本实验保持恢复窗关闭。</p>
+            <p><span class="k k3">改了会怎样</span>用「方向门控救场」实验：剧烈机动（种子 24301、500 Hz、水平初态，线加速度 4 m/s²、零偏 1°/s、陀螺噪声 0.2°/s、加计噪声 0.1 m/s²、振动 0.1、磁噪声 0.8 μT，磁修正关、启动 ramp 开、恢复窗关，方向阈值 20°、幅度阈值 35%）。只切换门控，20 s 内 Mahony 全程 RMSE 约 22.5°→19.4°（降幅约 3.1°），开侧拒绝 8348 帧，关侧 0 帧，两侧峰值仍约 47.5°。同条件 10 s 窗口降幅约 1.1°。若两侧都开启简化磁修正，20 s 误差反而从 12.4° 升至 15.3°。本实现拒绝加计时也会跳过该帧磁修正。</p>
           </div>
 
           <div class="ctl">
@@ -1897,7 +1918,7 @@
 
           <div class="ctl">
             <div class="ctl-name">卡尔曼 R（观测噪声） <span class="ctl-range">0.005 – 1 g</span></div>
-            <p><span class="k k1">是什么</span>滑块给归一化加计方向的噪声标准差 σ；更新用的观测协方差为 R=σ²I，默认 σ=0.05。</p>
+            <p><span class="k k1">是什么</span>滑块以 g 为单位给出噪声标准差。除以 1 g 后得到归一化加计方向的无量纲 σ，默认 0.05。加计观测协方差 R=σ²I。</p>
             <p><span class="k k2">起什么作用</span>同一预测下，R 大则观测权重小。它通过 S 影响 NIS 与可选 χ² 门控，但不改变默认 40° 几何阈值。</p>
             <p><span class="k k3">改了会怎样</span>调大后，同一个方向残差引起的姿态修正更小；调小则更容易把观测噪声带进估计。开磁时磁方向噪声也随此项变化。</p>
           </div>
@@ -1929,7 +1950,7 @@
 
           <div class="ctl">
             <div class="ctl-name">模型姿态来源 <span class="ctl-range">下拉选择</span></div>
-            <p><span class="k k1">是什么</span>3D 实心模型和左上「模型显示」chip 用哪一份解算结果。</p>
+            <p><span class="k k1">是什么</span>选择模型和读数的姿态来源。闭环开启时它也是反馈源。档案会保存这两项设置，旧档缺省为关闭闭环、选择 Mahony。</p>
             <p><span class="k k2">起什么作用</span>选择 3D 模型与左上读数显示哪一份结果：</p>
             <ul>
               <li><b>真实姿态</b>——上帝视角（对照组），与幻影永远重合。</li>
@@ -2709,6 +2730,7 @@ f = <i class="oh">g</i><sub>预测</sub> − a<sub>实测</sub>，　s = J<sup>T
 　= [1,　<span class="frac"><span class="n">ω·dt</span><span class="d">2</span></span>]
 （小角度近似：cos x ≈ 1，sin x ≈ x——<b>系数 <span class="frac"><span class="n">1</span><span class="d">2</span></span> 的来源</b>）</div>
           <p class="plain">白话：转得非常少的时候，「旋转四元数」退化成「1 + 转轴方向 × 半个转角」。<b>系数 <span class="frac"><span class="n">1</span><span class="d">2</span></span> 在这里就出现了</b>——它来自四元数的半角表示，不是人为凑的。</p>
+          <p class="doc-experiment"><a href="#m-integral" data-doc-experiment="drift">用「零偏漂移」实验验证这个公式</a>，10 秒后读纯积分与真值的角差。</p>
 
           <h3>第二步：左乘还是右乘</h3>
           <p>
@@ -2908,7 +2930,7 @@ m<sub>y</sub>' = m<sub>y</sub>·cos φ − m<sub>z</sub>·sin φ
           <h3>MARG 在两种融合律里的形态</h3>
           <p>
             <b>Mahony</b>：与重力完全对称。用估计姿态把世界磁场旋进机体系得预测 <i class="oh">m</i><sub>b</sub> = R<sup>T</sup>(<i class="oh">q</i>)·m<sub>world</sub>，
-            磁误差 e<sub>m</sub> = m<sub>b</sub> × <i class="oh">m</i><sub>b</sub>，其 z 分量并入总误差的偏航通道——重力误差管横滚俯仰，磁误差管偏航，各司其职。
+            实测和预测磁向量分别归一化，取叉积并乘 0.5。简化模式叠加机体 z 分量，完整模式叠加全部三轴。
             <b>Madgwick</b>：磁修正作为独立的「绕机体系 z 轴」方向分量与重力梯度并列（本装置实现），
             避免大倾斜时两种梯度相互抵消。<b>互补</b>：直接用 ψ<sub>mag</sub> 替换偏航积分值。
           </p>
@@ -3021,7 +3043,7 @@ P 的特征值大 → 该方向很不确定；能否用这次观测纠正，还�
 　　　　跳过观测修正（卡尔曼用自己的 40° 新息门控）
 
 ③ 误差　e ← a × R<sup>T</sup>(q)·g_world　　　　　　　　（重力：横滚俯仰）
-　　　　e_z ← 磁误差 z 分量　　　　　　　　　　（磁场：偏航，MARG 开时）
+　　　　e ← e + 0.5 × 磁单位向量叉积（Mahony 磁修正开启时，简化模式只加 z 分量）
 
 ④ 修正　ω<sub>corr</sub> ← Kp·e + Ki·∫e dt　（Mahony）
 　　　　或 <i class="od">q</i> ← <i class="od">q</i>gyro − β·<span class="frac"><span class="n">∇f</span><span class="d">‖∇f‖</span></span>　（Madgwick）
@@ -3139,8 +3161,8 @@ P 的特征值大 → 该方向很不确定；能否用这次观测纠正，还�
           <p class="plain">
             注意那个负号：本装置的加速度计输出是<b>重力投影</b>而不是标准惯导的比力
             <span class="mono">f = a − g</span>，两者差一个符号（详见「传感器测量模型」一节的比力口径）。
-            姿态估计完全正确且读数无污染时，−R·ã 恰好等于 −(0,0,g)，与重力项<b>精确相消</b>→加速度为零→位置不动。
-            装置里的真值本来就在原点（它只模拟姿态、不模拟平动），所以图上任何偏移都是「算错了」造成的虚漂。
+            无平动且初速为零时，理想读数使重力项精确相消，位置保持在原点。
+            在平动剧本中，估计轨迹应跟随真值轨迹。表中的位置误差为两者在同一解算时刻的三维距离 ‖p̂ − p‖。
           </p>
 
           <h3>二、误差怎么长大：一次方 → 二次方 → 三次方</h3>
@@ -3158,30 +3180,28 @@ P 的特征值大 → 该方向很不确定；能否用这次观测纠正，还�
           <div class="tscroll"><table class="docs-table">
             <thead><tr><th>算法</th><th>30 s 后水平漂移</th><th>原因</th></tr></thead>
             <tbody>
-              <tr><td>纯陀螺仪积分</td><td><b>≈ 700 m</b></td><td>倾角误差按 b·t 无限增长 → t³ 律完整生效</td></tr>
-              <tr><td>互补滤波</td><td>≈ 66 m</td><td>加计把倾角拉回，但 α 与噪声让它停在较小的残余误差上</td></tr>
-              <tr><td>Mahony</td><td>≈ 44 m</td><td>比例 + 积分共同压制倾角误差</td></tr>
-              <tr><td>Madgwick</td><td>≈ 5.5 m</td><td>梯度下降把倾角钉得较紧</td></tr>
-              <tr><td>卡尔曼滤波</td><td><b>≈ 1.6 m</b></td><td>在线估计零偏 → 倾角误差几乎不随时间增长</td></tr>
+              <tr><td>纯陀螺仪积分</td><td><b>700.41 m</b></td><td>未补偿的倾角零偏累积</td></tr>
+              <tr><td>互补滤波</td><td>58.70 m</td><td>观测修正减小倾角误差，仍受噪声影响</td></tr>
+              <tr><td>Mahony</td><td>40.75 m</td><td>比例和积分共同抑制误差</td></tr>
+              <tr><td>Madgwick</td><td>41.83 m</td><td>梯度修正影响残余倾角</td></tr>
+              <tr><td>卡尔曼滤波</td><td><b>3.33 m</b></td><td>在线估计陀螺零偏</td></tr>
             </tbody>
           </table></div>
           <p class="hint">
-            这组数来自自检脚本的实测（1°/s 零偏 + 常规噪声，30 s）。绝对值随参数变化，
-            但<b>量级差异</b>是稳定的：同一个姿态问题，在位置上被放大成两个数量级的差距。
+            这组数按默认悬停微扰配置逐帧积分，种子 24301、500 Hz、零偏 1°/s、简化磁修正、闭环关闭，共 15000 步。
+            在该剧本中真值位置固定，表中列的是水平位移，面板的三维位置误差还含垂直分量。不同工况下算法排序可能改变。
             这也解释了为什么真实系统里 GNSS/里程计/视觉是必需品——纯惯导的可用时间尺度只有几十秒。
           </p>
 
           <h3>三、两个反直觉的结论</h3>
           <ul>
-            <li><b>偏航误差不产生水平漂移。</b>绕重力轴转多少度，重力方向在机体里的投影都不变，
-              所以投影不会错——<b>只有倾角误差才会</b>。这一点在本装置的俯视轨迹上看得最清楚：
-              IMU 模式下偏航完全不可观、缓慢漂移，但只要倾角被加计钉住，轨迹就基本不动。
-              （反过来说：靠「位置漂移」永远发现不了偏航偏差，得用磁力计或外部航向。）</li>
+            <li><b>单纯偏航误差不会改变重力投影。</b>无平动时，绕重力轴转动不会把重力投到水平方向。
+              有水平加速度时，偏航误差会改变加速度在北、东两轴上的分配，位置估计也会受影响。</li>
             <li><b>垂直通道会持续漂移，但本装置没有模拟真实的正反馈不稳定。</b>
               当前 INS 只用常量重力与姿态误差做双重积分，因此面板上的垂直漂移来自
               「姿态/比力误差 + 观测噪声」，不是真实高度通道的指数发散机制。
               真实系统里高度必须用气压计（或 GNSS 高度）约束——这是本装置明确未建模的工程背景，
-              面板单列「垂直漂移」只是为了不把它藏起来。</li>
+              面板中的垂直位移向下为正，位置误差取三轴差向量的长度。</li>
           </ul>
 
           <h3>四、工程上怎么对付它</h3>
@@ -3193,8 +3213,7 @@ P 的特征值大 → 该方向很不确定；能否用这次观测纠正，还�
           </ul>
           <p class="hint">
             想自己复现：展开右侧「惯性导航（位置漂移）」面板（默认收起），把零偏调到 1°/s 看五条轨迹分家；
-            量程切到「固定 5 m」可以观察早期演化。真实串口 / 回放模式下加速度计噪声会被积分两次、
-            漂移量级大得离谱——那不是 bug，是「开环惯导 + 廉价 MEMS」的真实写照。
+            量程切到「固定 5 m」可以观察早期演化。真实串口和回放缺少位置真值，位移中还可能含有初速、姿态与加速度计误差。
           </p>
         </section>
 
@@ -3772,12 +3791,12 @@ Squad(q₁, q₂, s₁, s₂, t) = Slerp( Slerp(q₁, q₂, t), Slerp(s₁, s₂
           <div class="ctl">
             <div class="ctl-name">核心思想 <span class="ctl-range">P/I 反馈</span></div>
             <p><b>一句话</b>：把「两个『下』方向的叉积」当作姿态误差，像控制系统一样经比例（Kp）+ 积分（Ki）反馈进陀螺仪通道。参数：<span class="mono">Mahony Kp / Ki</span>。</p>
-            <p><b>数据流</b>：预测重力 <i class="oh">g</i> = R<sup>T</sup>(q)·ẑ → 误差 e = a × <i class="oh">g</i> → ω 修正 = Kp·e + Ki·∫e → 照常四元数积分。MARG：磁误差 z 分量并入约束偏航。</p>
+            <p><b>数据流</b>：预测重力 <i class="oh">g</i> = R<sup>T</sup>(q)·ẑ → 误差 e = a × <i class="oh">g</i> → ω 修正 = Kp·e + Ki·∫e → 照常四元数积分。启用磁修正时，简化模式叠加机体 z 分量，完整模式叠加三轴。</p>
             <p><b>调参现象</b>：Kp 大收敛快、放大噪声；Ki 负责自动学习陀螺仪零偏（调 0 可见稳态残差）。玻璃盒 P-I 占比条直观显示分工。
               实战锚点：Kp≈1.5、Ki≈0.005（MPU6050 级器件）；工业库默认 k_P=1.0、k_I=0.3（100 Hz，注意常以 twoKp=2×Kp 形式给出）。</p>
             <p><b>优缺点</b>：结构简单、有积分通道、工程验证充分（Betaflight 系飞控的默认核心）；需要整定两个参数，Kp/Ki 相互耦合。</p>
             <p class="plain"><b>出处与加权</b>：Mahony–Hamel–Pflimlin 2008（IEEE TAC）「非线性互补滤波」。原论文还带传感器加权 k₁/k₂：
-              高机动（起降）时降低加速度计权重、电机磁场附近降低磁力计权重——本装置把磁误差并入 z 分量，即其固定权重简化版；
+              高机动（起降）时降低加速度计权重、电机磁场附近降低磁力计权重——本装置的两种磁修正均采用固定权重 0.5。
               原文的 SO(3) 版本与四元数版本在收敛性上等价。</p>
           </div>
         </section>
@@ -3906,7 +3925,7 @@ Squad(q₁, q₂, s₁, s₂, t) = Slerp( Slerp(q₁, q₂, t), Slerp(s₁, s₂
               互补假设「加计长期平均可信」；Mahony/Madgwick 假设「误差是小量、观测方向基本对」；
               卡尔曼额外假设「误差与噪声的统计特性已知」。</li>
             <li><b>选型的第一个问题永远是「我的观测可不可信」</b>——加计被机动污染时，先调门控；
-              磁场被干扰时，先上完整 MARG 或换位置；两者都干净时，五种算法差别不大，选算力便宜的那个。</li>
+              磁场被干扰时，先排查干扰源，再对比两种磁修正。两者都干净时，五种算法差别不大，选算力便宜的那个。</li>
             <li><b>参数只有三个旋钮</b>：修正强度（α / Kp / β 与 Q/R 的比值）、积分项（Ki、零偏状态）、
               信任阈值（门控与观测噪声 R）。调参的顺序建议：先让静止收敛、再看机动跟随、最后看抗扰。</li>
             <li><b>收敛慢与超调是同一个旋钮的两端</b>——增益大了跟随快但被污染带得也快；
@@ -4000,8 +4019,8 @@ Squad(q₁, q₂, s₁, s₂, t) = Slerp( Slerp(q₁, q₂, t), Slerp(s₁, s₂
           <h3 id="fd-mahony-4">第四步：MARG——磁场补上偏航通道</h3>
           <p>
             重力误差 e 对绕重力轴的旋转严格不敏感（叉积的 z 分量不含偏航信息）。
-            磁场提供第二个方向：预测磁向量 <i class="oh">m</i> = R<sup>T</sup>(q)·m<sub>world</sub>，磁误差 (m × <i class="oh">m</i>) 的 z 分量
-            只反映「机头绕 z 轴转了多少」——并入 e 的 z 通道后，偏航被磁场约束。横滚俯仰仍由重力主导，两向量各司其职、互不打架。
+            磁场提供第二个方向。令预测磁向量 <i class="oh">m</i> = R<sup>T</sup>(q)·m<sub>world</sub>，修正项为 0.5·(m × <i class="oh">m</i>)/(‖m‖·‖<i class="oh">m</i>‖)。
+            简化模式只加机体 z 分量。完整模式用测量构造参考场并修正三轴，磁干扰也可能影响倾角。
           </p>
 
           <h3 id="fd-mahony-5">第五步：与互补滤波的关系</h3>
@@ -4176,6 +4195,22 @@ NEES = eᵀ·P⁻¹·e　　姿态小角或零偏误差 e，各配自己的 3×3
         <p class="plain"><b>读完这一页，你应该能回答</b>：我该按什么顺序学？每段结束时我该能答出什么
           （三条路线末尾各有一组「读完应能回答」，那就是判据）？哪个实验对应我卡住的那个概念？</p>
 
+        <section id="l-study">
+          <h2>九个主题，边算边验证</h2>
+          <p>从<a href="#d-start">快速上手</a>开始。按序学习，每步用上一步的结论。点标题查推导，返回这里后接着做下一步。也可以直接去<a href="#l-index">实验索引</a>或<a href="#l-exercise">练习与自测</a>。</p>
+          <ol>
+            <li><a href="#m-frame">坐标系</a> · 水平朝北时，机头指向哪？把 FRD 的前轴写成 NED 坐标，核对单位向量 (1,0,0)。</li>
+            <li><a href="#quat-matrix-worked">欧拉角与旋转矩阵</a> · 向右偏航 90° 后呢？取矩阵第一列，机头应指东 (0,1,0)。再试<a href="#l-exercise-7">锁点</a>。</li>
+            <li><a href="#m-quat-intuition">四元数</a> · 同一偏航如何编码？用半角求 q，标量与 z 分量均约 0.7071。用<a href="#l-exercise-12">投影</a>追踪符号。</li>
+            <li><a href="#m-integral">姿态积分</a> · 恒定 10°/s 绕 z 转 2 s 会转多远？从单位姿态算得偏航 20°，再做<a href="#l-exercise-1">零偏预测</a>。</li>
+            <li><a href="#m-sensor">IMU 误差</a> · 时钟差会影响角度吗？在 100°/s 下算 10 ms 的滞后，应约 1°。换用<a href="#l-exercise-11">变速机动</a>。</li>
+            <li><a href="#f-comp">互补</a>、<a href="#f-mahony">Mahony</a> 与 <a href="#f-madg">Madgwick</a> · 误差如何反馈？切到「分析」，选择 Mahony，开「历史回看」和「Mahony 手算」。运行后进入回看，用「最终角速度 ω」减去「实际消费陀螺」和 P、I 项，核对各轴约为 0 rad/s。做<a href="#l-exercise-5">积分对照</a>。</li>
+            <li><a href="#eskf-frame-worked">ESKF</a> · 观测 20° 就修正 20° 吗？代入该帧增益，验算横滚约 14.65°。试<a href="#l-exercise-6">改变 R</a>。</li>
+            <li><a href="#l-exercise-4">实验与调参</a> · β 怎样改变稳态误差？两次运行都应有 4001 个样本，比较均值与总体标准差（°）。桌面版可先本地搜索，用独立数据验证后再应用，未通过则保留基线。</li>
+            <li><a href="#g-debug">日志分析</a> · 时间轴能复现吗？导出含原始 IMU 的仿真 CSV 再导入，核对末帧与首帧时间差（s）等于回放跨度。遇到缺列查<a href="#t-replay">回放排障</a>。</li>
+          </ol>
+        </section>
+
         <section id="l-path">
           <h2>三条学习路径</h2>
           <p><b>路线 0 · 让装置自己带你走（约 12 分钟）</b>：右侧栏第一个分区「引导课程」——
@@ -4225,24 +4260,24 @@ NEES = eᵀ·P⁻¹·e　　姿态小角或零偏误差 e，各配自己的 3×3
             <thead><tr><th>实验</th><th>改了什么</th><th>该看到什么</th><th>结论</th></tr></thead>
             <tbody>
               <tr><td>零偏漂移</td><td>陀螺零偏 3°/s</td><td>红线匀速直线爬升</td><td>斜率 = 零偏；无观测通道必漂</td></tr>
-              <tr><td>方向门控救场</td><td>机动线加速度 4 m/s²；默认基线，磁修正与启动 ramp 开、恢复窗关</td><td>20 s 全程 RMSE：关→开约 15.2°→12.5°，开侧拒绝 8272 帧；两侧峰值仍约 57.6°</td><td>垂直于重力的污染对范数只有二阶影响；方向门控补充拒收，但有限窗口改善不保证归零</td></tr>
+              <tr><td>方向门控救场</td><td>剧烈机动，线加速度滑块 4 m/s²，种子 24301、500 Hz、磁修正关、启动 ramp 开、恢复窗关</td><td>Mahony 20 s 全程 RMSE 关→开约 22.5°→19.4°，开侧拒绝 8348 帧，两侧峰值仍约 47.5°</td><td>幅度和方向联合判断时变扰动。若两侧同时开启简化磁修正，此例 RMSE 反而升高</td></tr>
               <tr><td>电机振动</td><td>振动滑块拉满</td><td>所有融合曲线同步起毛刺</td><td>高频零均值污染：能平均掉，但增益越高抖得越厉害</td></tr>
               <tr><td>磁干扰与偏航</td><td>硬铁 + 交变干扰</td><td>MARG 开被拉偏、关则漂</td><td>磁力计能定北，但必须先标定</td></tr>
               <tr><td>初始对准</td><td>随机初始姿态偏差 20–35°</td><td>四家融合几秒内收敛，纯积分停在原处</td><td>启动增益 ramp / 大初始协方差是加速收敛的两条路</td></tr>
               <tr><td>闭环控制</td><td>反馈改用纯积分姿态</td><td>机体真的飞偏</td><td>估计误差会变成物理轨迹误差</td></tr>
-              <tr><td>卡尔曼 Q/R 调参</td><td>Q、R 两端拉满</td><td>R 大 → 退化成准纯积分</td><td>Q/R 比值决定带宽</td></tr>
+              <tr><td>卡尔曼 Q/R 调参</td><td>悬停微扰，零偏 1°/s，固定 Q 滑块 0.20°/s，R 滑块 0.05→1.00 g</td><td>同种子分别重置，对比 1–2 s 和约 20 s 的零偏估计 |b|</td><td>增大观测噪声会减慢初期修正，零偏估计仍在更新</td></tr>
               <tr><td>万向节锁</td><td>俯仰 ±90°（环架视图）</td><td>两环变红、轴向重合</td><td>机械视角：丢一个自由度</td></tr>
               <tr><td><b>万向节锁的算法后果</b></td><td>俯仰<b>停驻</b> 90° + 横滚移动</td><td>互补滤波一路走偏（自检 180°），四元数算法稳在 0.1°</td><td>算法视角：欧拉参数化在锁点丢信息，四元数没这问题</td></tr>
               <tr><td>穿越 ±90°</td><td>俯仰 0→180° 慢扫</td><td>互补在穿越点出现尖峰</td><td>与「停驻」对照：暂态 vs 持续命中奇点</td></tr>
-              <tr><td>完整 MARG vs 简化</td><td>磁修正形态切换 + 交变干扰</td><td>简化版偏航被牵着走（8.5°），完整版 1.0°</td><td>参考场由测量本身构造 → 磁倾角自洽</td></tr>
-              <tr><td>门控滞回的双刃</td><td>打开「拒绝过久自动恢复」</td><td>约 4 秒后互补被污染拉走（峰值 42°）</td><td>拒绝观测保短期准确，拒绝太久会失去纠错能力</td></tr>
-              <tr><td>陀螺仪量程饱和</td><td>量程 ±150°/s + 剧烈机动</td><td>原始波形出现平顶，姿态大幅跑偏</td><td>削顶的读数看起来「正常」，积分器无从察觉</td></tr>
+              <tr><td>完整 MARG vs 简化</td><td>复合机动，磁干扰强度 0.5，同种子只切换磁修正形态</td><td>分别重置，约 16 s 时比较 Mahony 的全程 RMSE</td><td>三轴磁修正也能把磁干扰带入倾角</td></tr>
+              <tr><td>门控滞回的双刃</td><td>复合机动，线加速度滑块 8 m/s²，自动恢复默认已开</td><td>开、关各重置跑 25 s，看互补滤波的「恢复窗（放行）」和同期误差</td><td>放行可恢复纠偏，也会引入受污染的观测</td></tr>
+              <tr><td>陀螺仪量程饱和</td><td>剧烈机动，每轴 ±150°/s 与不截断对照</td><td>对比陀螺实测平顶和真值虚线，再看前 15 s 的纯积分误差峰值</td><td>削顶丢失的角速度会积成姿态误差</td></tr>
               <tr><td>传感器群延迟</td><td>延迟 25 ms</td><td>纯积分那条红线整条抬起 ≈ ω·τ</td><td>延迟在控制回路里吃掉相位裕度</td></tr>
               <tr><td>解算频率</td><td>降到 50 Hz</td><td>高速机动下误差抬头</td><td>指数积分缓解了、但没有消除低采样率的损失</td></tr>
               <tr><td>平动·恒定加速度</td><td>运动学一致剧本 a=1.5 m/s²</td><td>INS 面板多一条白色真值轨迹（½at²）</td><td>姿态/角速度/比力/位置同源后，理想编排能精确跟住真值——误差只来自解算</td></tr>
               <tr><td>平动·协调转弯</td><td>V=8 m/s、r=0.5 rad/s</td><td>真值圆弧 + 五算法分家；门控拒绝真实向心加速度</td><td>机动线加速度不再是独立正弦；门控的取舍要有物理现场</td></tr>
               <tr><td>Slerp vs 欧拉插值</td><td>多轴姿态对播放</td><td>两弧中点分叉 50°+</td><td>动画必须用四元数插值</td></tr>
-              <tr><td>4D 立体投影</td><td>连按「右乘 i」两次</td><td>姿态复原但 q 变号</td><td>双重覆盖：转 360° ≠ 没转</td></tr>
+              <tr><td>4D 立体投影</td><td>先在投影面板重置，再按「右乘 i」四次</td><td>在 360° 和 720° 记录 q 的四个分量</td><td>分别核对机体朝向与四元数何时回到初值</td></tr>
             </tbody>
           </table></div>
           <div class="claim-row" aria-label="实验索引结论一键运行">
@@ -4261,96 +4296,97 @@ NEES = eᵀ·P⁻¹·e　　姿态小角或零偏误差 e，各配自己的 3×3
         </section>
 
         <section id="l-exercise">
-          <h2>练习与自测（答案即一次实验）</h2>
-          <p>
-            每题都可在装置上验证：<b>先在纸上给答案，再去实验里把数字调出来对</b>。
-            观察要点就是答案的判据。共 12 题，按难度递增。
-          </p>
+          <h2>练习与自测（先预测，再验证）</h2>
+          <p>每题先写下预测，再点题卡中的按钮。第 1、3、4、5、7、11 题提交预测并完成验证后显示解释。其余 6 题请先做实验，再展开「答案与解释」自查。</p>
 
-          <div class="ctl">
+          <div class="ctl" id="l-exercise-1">
             <div class="ctl-name">第 1 题 · 斜率即零偏</div>
-            <p><span class="k k1">题</span>把陀螺仪零偏设为 2°/s，纯陀螺仪积分的误差曲线在 10 s 时大约多少度？为什么是直线而不是抛物线？</p>
-            <p><span class="k k2">验证</span>实验「零偏漂移」，把零偏从 1 调到 3，看斜率是否变成三倍。读数看「本轮评测」的当前值。</p>
-            <p><span class="k k3">答案</span>约 20°。误差 = 零偏 × 时间（b·t），恒定零偏积分出来是一次函数。若再打开「零偏随机游走」，零偏本身开始游走（E[b²] ∝ t），再积分后姿态误差方差典型按 t³ 增长（RMS 约 t^1.5）——这是统计趋势，单次曲线不一定规则，应该用多种子实验看 P50/P95。</p>
+            <p><span class="k k1">题</span>零偏 2°/s、纯陀螺积分，10 s 末帧误差约多少度？为什么近似是直线？</p>
+            <p><span class="k k2">验证</span>进入「零偏漂移」预测活动。固定种子 24301、水平初态、噪声归零，读取 10 s <b>末值</b>，不要拿窗口峰值代替；再用相同的斜率关系估算 3°/s 的结果。</p>
+            <div data-claim="claim-drift-linear" data-claim-action="run-prediction" data-claim-target="drift-linear-10s">零偏漂移</div>
           </div>
-          <div data-claim="claim-drift-linear" data-claim-action="run-prediction" data-claim-target="drift-linear-10s">零偏漂移</div>
 
-          <div class="ctl">
+          <div class="ctl" id="l-exercise-2">
             <div class="ctl-name">第 2 题 · 门控看得见什么、看不见什么</div>
-            <p><span class="k k1">题</span>侧向 4 m/s² 的持续机动：加计读数范数偏了多少？方向偏了多少？幅度门控能拦住它吗？</p>
-            <p><span class="k k2">验证</span>实验「方向门控救场」，分别关掉/打开「加速度计观测门控」，看 Mahony 的误差。</p>
-            <p><span class="k k3">答案</span>范数只偏约 8%（√(4²+9.8²)=10.6 对 9.8），方向却偏了 22°。幅度门控（阈 35%）完全看不见它——<b>垂直于重力的污染对模长只有二阶影响</b>。这正是方向门控存在的原因。</p>
+            <p><span class="k k1">题</span>理想情况下，预测重力准确，叠加与重力垂直的 4 m/s² 加速度。模长相对 g 增加多少，方向偏多少？分别能否触发 35% 和 20° 的门限？</p>
+            <p><span class="k k2">验证</span>先取 g≈9.81 m/s² 手算。另做仿真，先确认种子 24301、Mahony Kp=1、Ki=0.05。点「门控对照」载入剧烈机动，线加速度滑块为 4 m/s²，扰动随时间变化。确认 500 Hz、磁修正关、恢复窗关，点「运行对照」，比较 Mahony 在 20 s 内的全程 RMSE 和最大误差（A 关、B 开）。</p>
+            <div data-claim="exercise-gate-rescue" data-claim-action="run-comparison" data-claim-target="accel-gate" data-claim-baseline="gate" data-claim-window="20">门控对照</div>
+            <details class="exercise-answer"><summary>答案与解释</summary><p>理想值为 √(g²+4²)/g−1≈8.0%，低于幅度门限。arctan(4/g)≈22.2°，超过方向门限。仿真切换的是整套加计门控，RMSE 约 22.5°→19.4°，下降超过 2°。启动 ramp 期间暂不开门控，两侧最大误差均约 47.5°。若结果为空或中断，重新载入门控对照并运行。</p></details>
           </div>
 
-          <div class="ctl">
+          <div class="ctl" id="l-exercise-3">
             <div class="ctl-name">第 3 题 · 初始姿态偏差的可观性</div>
-            <p><span class="k k1">题</span>给所有算法一个 30° 的初始偏差。如果偏差轴是<b>纯偏航</b>，只靠加速度计能把它们拉回来吗？如果偏差轴以横滚为主呢？</p>
-            <p><span class="k k2">验证</span>勾选「重置时给各算法随机初始姿态偏差」多按几次重置，观察误差曲线的收敛形态；再对照排障手册的「收敛」行。</p>
-            <p><span class="k k3">答案</span>纯偏航偏差<b>不可观</b>——重力绕自身轴旋转没有变化，加计看不出任何异常，任何算法都拉不回来（打开 MARG 才能靠磁场拉）。横滚/俯仰偏差则一眼可见，几秒内收敛。这也是「初始对准必须借助磁力计或外部航向」的原因。</p>
+            <p><span class="k k1">题</span>30° 纯偏航与 30° 倾角，单靠加速度计能否都修正？</p>
+            <p><span class="k k2">验证</span>活动给出固定倾角、Kp=Ki=0 的无修正负对照，以及纯偏航运行，比较倾角和偏航 RMSE；不要依赖随机重置碰巧产生纯偏航。</p>
+            <div data-claim="claim-yaw-unobservable" data-claim-action="run-prediction" data-claim-target="accel-yaw-unobservable">加速度计能修哪个轴</div>
           </div>
-          <div data-claim="claim-yaw-unobservable" data-claim-action="run-prediction" data-claim-target="accel-yaw-unobservable">偏航不可观</div>
 
-          <div class="ctl">
+          <div class="ctl" id="l-exercise-4">
             <div class="ctl-name">第 4 题 · β 与稳态误差（实测，不套公式）</div>
-            <p><span class="k k1">题</span>Madgwick 没有积分项。给定恒定零偏，保持其它条件不变，把 β 从 0.05 扫到 0.5：稳态误差与曲线抖动各往哪个方向变？为什么不能直接套「误差 ≈ b/β」？</p>
-            <p><span class="k k2">验证</span>固定零偏，加载「Madgwick β 扫描」批量实验（或手动改 β 并等收敛），比较每个 β 的稳态平均误差与标准差。</p>
-            <p><span class="k k3">答案</span>本装置用的是<b>归一化梯度</b>，修正幅值近似受 β 限制，不随小误差按 ‖∇f‖ 线性缩小，所以 b/β 只是未归一化实现的近似、不能直接预测本装置数值。趋势上 β 太小修正跟不上漂移、稳态误差与滞后增大；β 太大观测噪声被放大、抖动增大。判据必须来自实测曲线，而不是公式代入。</p>
+            <p><span class="k k1">题</span>Madgwick 没有积分项。只把 β 从 0.05 改为 0.5，稳态均值和波动如何变化？</p>
+            <p><span class="k k2">验证</span>进入「Madgwick β 扫描」学习活动。固定种子 24301、20 s、稳态 12–20 s，A/B 仅 β 不同；读取总姿态角误差的稳态均值、总体标准差和样本数。</p>
+            <div data-claim="claim-beta-scan" data-claim-action="run-prediction" data-claim-target="madgwick-beta-scan">Madgwick β 扫描</div>
           </div>
 
-          <div class="ctl">
+          <div class="ctl" id="l-exercise-5">
             <div class="ctl-name">第 5 题 · Ki 在记什么账</div>
-            <p><span class="k k1">题</span>Mahony 的 Ki = 0 与 Ki = 0.05，在 2°/s 零偏下的长期行为差别是什么？把 Ki 拉到 0.5 会怎样？</p>
-            <p><span class="k k2">验证</span>运行本页内嵌练习，比较固定 20 s 窗口的稳态 RMSE；玻璃盒可补充观察 Mahony 的「∫e 用量」，不要把它当成 ESKF 的零偏状态。</p>
-            <p><span class="k k3">答案</span>在可信重力和磁观测下，积分项可降低恒定零偏造成的残差。本题只验证 Ki=0.05 相对 Ki=0 的窗口改善；长期趋零需可观测、稳定增益等条件，大 Ki 也不保证在任何噪声或采样条件下更好。本题没有实测 Ki=0.5 的振荡。</p>
+            <p><span class="k k1">题</span>2°/s 零偏下，Ki=0、0.05、0.5 的 20 s 稳态行为有何差别？</p>
+            <p><span class="k k2">验证</span>运行 Mahony Ki 活动的三次真实运行，比较最后 40% 样本的稳态 RMSE；玻璃盒的 ∫e 用量不是 ESKF 的零偏状态。</p>
+            <div data-claim="claim-mahony-ki" data-claim-action="run-prediction" data-claim-target="mahony-ki-bias">Mahony Ki</div>
           </div>
 
-          <div class="ctl">
+          <div class="ctl" id="l-exercise-6">
             <div class="ctl-name">第 6 题 · 卡尔曼在学什么</div>
-            <p><span class="k k1">题</span>设零偏 2°/s，看卡尔曼面板的「零偏估计 |b|」。它会不会收敛到 2？如果 R 拉到最大呢？</p>
-            <p><span class="k k2">验证</span>实验「卡尔曼 Q/R 调参」，看 |b| 随时间的变化曲线（玻璃盒读数）。</p>
-            <p><span class="k k3">答案</span>会收敛到 ≈2°/s —— 这是它区别于固定增益算法的独门能力（姿态误差里含零偏的痕迹，滤波器顺着痕迹把它估出来）。R 拉到最大时观测变得不可信，零偏估计几乎不更新，卡尔曼退化成准纯积分，|b| 停在 0 附近。</p>
+            <p><span class="k k1">题</span>陀螺零偏为 1°/s。调大卡尔曼 R 后，零偏估计 |b| 起初变化更快还是更慢？它还会继续更新吗？</p>
+            <p><span class="k k2">验证</span>载入「卡尔曼 Q/R 调参」，悬停微扰、种子 24301、500 Hz、磁力计开，固定 Q 滑块 0.20°/s。R 滑块先用预设 0.05 g，再改成 1.00 g。每次重置后在 1–2 s 和约 20 s 读卡尔曼玻璃盒的「零偏估计 |b|」（°/s）。</p>
+            <div data-claim="exercise-kalman-tuning" data-claim-action="run-experiment" data-claim-target="kalman-tuning">卡尔曼 Q/R</div>
+            <details class="exercise-answer"><summary>答案与解释</summary><p>R 较大时，1–2 s 内 |b| 通常低于 0.1°/s，明显小于预设 R 时的读数，约 20 s 时仍能接近 1°/s。调大观测噪声会减弱单次修正，连续观测仍能更新零偏。|b| 是估计向量的模，受扰动会波动。错过启动段可重置再看。</p></details>
           </div>
 
-          <div class="ctl">
+          <div class="ctl" id="l-exercise-7">
             <div class="ctl-name">第 7 题 · 万向节锁为什么让欧拉角失效</div>
-            <p><span class="k k1">题</span>俯仰停在 90° 时，把横滚滑块从 0 拉到 +45°、偏航从 0 拉到 −45°，两次得到的姿态一样吗？此时加计读数变化了吗？</p>
-            <p><span class="k k2">验证</span>万向节锁视图拖滑块；再切到「万向节锁·停驻 90°」剧本看算法误差曲线。</p>
-            <p><span class="k k3">答案</span>姿态<b>完全相同</b>（万向节锁的定义：两个滑块控制同一个自由度）。加计读数也完全相同——重力沿机体 x 轴，与横滚无关。所以互补滤波（用加计横滚重建姿态）在锁点上拿到的是无信息量、且数值退化的输入，姿态会被一路拽偏；四元数算法算的是「实测重力 × 预测重力」的叉积，锁点上该误差为零，于是只是停止修正、靠陀螺继续走。</p>
+            <p><span class="k k1">题</span>俯仰 90° 时，横滚 +60° 与偏航 −60° 得到什么关系？加计读数变了吗？</p>
+            <p><span class="k k2">验证</span>在活动中验证几何关系。再从<a href="#l-index">实验索引</a>选择「万向节锁」核对姿态，选择「锁点后果」比较算法误差。</p>
+            <div data-claim="claim-gimbal-two-controls" data-claim-action="run-prediction" data-claim-target="gimbal-lock-two-controls">锁点上的两个滑块</div>
           </div>
 
-          <div class="ctl">
-            <div class="ctl-name">第 8 题 · 完整 MARG 的收益从哪来</div>
-            <p><span class="k k1">题</span>「磁修正形态」切完整 MARG，磁干扰强度 0.5。为什么它比简化版稳得多？既然更稳，为什么不用它做默认？</p>
-            <p><span class="k k2">验证</span>实验「完整 MARG vs 简化」，对比偏航曲线；再把干扰归零，看两者是否重合。</p>
-            <p><span class="k k3">答案</span>完整版把磁测量旋到世界系后<b>丢掉水平面的东向分量</b>再归一化，得到与实测场倾角一致的参考场——磁场的倾角信息用来修倾角，而不是把干扰全部塞给偏航。干净磁场下两者等价（自检实测均值都是 0.06°），所以默认用更简单的简化版；只有磁场脏或倾角失配时才体现价值。</p>
+          <div class="ctl" id="l-exercise-8">
+            <div class="ctl-name">第 8 题 · 磁修正如何影响姿态误差</div>
+            <p><span class="k k1">题</span>有交变磁干扰时，同一磁权重下，哪种磁修正形态的 Mahony 姿态总误差 RMSE 更小？</p>
+            <p><span class="k k2">验证</span>载入「完整 MARG vs 简化」。复合机动、种子 24301、500 Hz，Kp=1、Ki=0.05，磁干扰强度 0.5、硬铁偏移滑块 0.3（2.4 μT）、磁噪声 1 μT，不应用校准。先用完整模式，再只把「磁修正形态」切到简化。每轮重置，约 16 s 时暂停，读「本轮评测」中 Mahony 从起点累计的 RMSE（25 Hz）。</p>
+            <div data-claim="claim-marg-full" data-claim-action="run-experiment" data-claim-target="margFull">完整 MARG vs 简化</div>
+            <details class="exercise-answer"><summary>答案与解释</summary><p>本组简化模式较小，约 2.3°，完整模式约 2.7°。简化只取机体 z 轴的磁修正分量，完整模式保留三轴，受污染的磁观测也能影响倾角。若排序不同，核对种子、校准和重置时刻，确认读的是 RMSE。单独把磁干扰强度调到 0 仍有硬铁偏移与噪声。</p></details>
           </div>
 
-          <div class="ctl">
-            <div class="ctl-name">第 9 题 · 门控的滞回为什么是双刃剑</div>
-            <p><span class="k k1">题</span>持续侧向加速度下，「拒绝过久自动恢复」打开与关闭，30 秒后互补滤波的姿态各是什么状态？哪个更「对」？</p>
-            <p><span class="k k2">验证</span>实验「门控滞回的双刃」等 4 秒以上（恢复窗在窗口拒绝占比超 90% 且积累 ≥ 4 秒后打开）。</p>
-            <p><span class="k k3">答案</span>关：观测被拒绝到底，估计钉在真值附近（0.0°）；开：5 秒后判定「可能是我自己偏了」放行观测，姿态被污染拉走（约 24°）。<b>没有绝对更对的那一个</b>——如果污染真的会一直持续，拒绝到底意味着永久失去纠错能力；如果只是暂时机动，放行就是自毁。工业库选择「放行」，因为它面对的是传感器故障而非可预测的机动。</p>
+          <div class="ctl" id="l-exercise-9">
+            <div class="ctl-name">第 9 题 · 门控滞回为什么是双刃剑</div>
+            <p><span class="k k1">题</span>复合机动中，加计反复遭到拒绝。启用自动恢复后，互补滤波何时重新放行观测？放行期间误差会一直减小吗？</p>
+            <p><span class="k k2">验证</span>载入「门控滞回的双刃」，种子 24301、500 Hz、互补 α=1、磁力计开。确认机动线加速度为 8 m/s²，门控开，阈值 20° 和 35%。先按预设开启「拒绝过久自动恢复」，再只关掉它。每轮重置后观察 25 s，记录互补玻璃盒「加计门控」首次出现「恢复窗（放行）」的时间，对比同期姿态总误差曲线。</p>
+            <div data-claim="claim-gate-hysteresis" data-claim-action="run-experiment" data-claim-target="gateHysteresis">门控滞回</div>
+            <details class="exercise-answer"><summary>答案与解释</summary><p>开启时约 7 s 首次进入恢复窗，持续约 1.5 s，互补误差先升后降。关闭时仍按阈值逐帧判断，无恢复窗。5 s 窗口至少积累 4 s 且拒绝占比超过 90% 才触发。恢复能纠偏，也会放进受污染的观测。若没看到，核对 8 m/s² 和显示源，重置后再观察。</p></details>
           </div>
 
-          <div class="ctl">
+          <div class="ctl" id="l-exercise-10">
             <div class="ctl-name">第 10 题 · 饱和的量级</div>
-            <p><span class="k k1">题</span>量程设 ±150°/s，剧烈机动的峰值角速度约 240°/s。姿态会错多少？为什么误差曲线不会告诉你「陀螺仪削顶了」？</p>
-            <p><span class="k k2">验证</span>实验「陀螺仪量程饱和」；切到 IMU 原始波形 → 陀螺仪页签，找那条平顶。</p>
-            <p><span class="k k3">答案</span>自检实测 Mahony 峰值误差约 22°、纯积分 48°。曲线只反映「姿态不对」，不反映原因——唯一线索是原始波形上被削平的那一段（真实工程里靠量程告警位或残差异常检测）。</p>
+            <p><span class="k k1">题</span>陀螺仪量程从不截断改为每轴 ±150°/s，纯积分姿态误差峰值会怎样变化？哪条波形能确认发生了削顶？</p>
+            <p><span class="k k2">验证</span>载入「陀螺仪量程饱和」，剧烈机动、种子 24301、500 Hz。先用预设 ±150°/s，再只把量程改为「不截断（理想）」。每轮重置，展开「IMU 波形」选「陀螺仪」，对比同轴实测与真值。约 15 s 时暂停，读「本轮评测」纯积分行从起点累计的峰值（25 Hz，含启动段）。</p>
+            <div data-claim="exercise-gyro-saturation" data-claim-action="run-experiment" data-claim-target="gyroSaturation">量程饱和</div>
+            <details class="exercise-answer"><summary>答案与解释</summary><p>限幅时纯积分峰值约 47°，不截断时约 5°。看约 2 s 的 x 轴，真值虚线超过 +150°/s，实测实线却在上限变平。被削掉的角速度随时间积分成姿态偏差，单凭误差曲线无法确认原因。看不到平顶时，检查量程和图例里的 x 轴与真值 x 是否都已显示。</p></details>
           </div>
 
-          <div class="ctl">
+          <div class="ctl" id="l-exercise-11">
             <div class="ctl-name">第 11 题 · 延迟等于多少度</div>
-            <p><span class="k k1">题</span>群延迟 25 ms，机动峰值角速度 240°/s。纯陀螺仪积分（零偏噪声都设 0）为什么会出现误差？峰值约多少？</p>
-            <p><span class="k k2">验证</span>实验「传感器群延迟」。读数取误差曲线的峰值。</p>
-            <p><span class="k k3">答案</span>积分用的是<b>过时 25 ms</b> 的角速度，而真值已经转过 ω·τ = 240 × 0.025 = 6°。<b>误差恰好等于 ω·τ</b>——这是延迟最干净的一阶结论，也是控制回路里相位裕度被吃掉的物理量。</p>
+            <p><span class="k k1">题</span>群延迟 25 ms、峰值角速度约 240°/s 时，纯积分为什么会出现误差？峰值约多少？</p>
+            <p><span class="k k2">验证</span>预测活动固定种子 24301、5 s、零偏与噪声归零，读取误差峰值；普通实验预设另有扰动，不与该精确窗口混用。</p>
+            <div data-claim="claim-sensor-delay-omega" data-claim-action="run-prediction" data-claim-target="sensor-delay-omega-tau">延迟等于多少度</div>
           </div>
 
-          <div class="ctl">
-            <div class="ctl-name">第 12 题 · 用两条曲线证明双重覆盖</div>
-            <p><span class="k k1">题</span>不进四元数视图，只用「累计旋转」读数与四元数分量读数，怎么证明「转 360° 不等于没转」？</p>
-            <p><span class="k k2">验证</span>四元数视图 → 4D 立体投影 → 连按同一按钮两次 / 四次，读 #proj-turn 与当前四元数分量。</p>
-            <p><span class="k k3">答案</span>按两次：读数显示「累计 360° · q = −1」，而姿态四轴看起来与初始完全相同 → 同一个姿态对应两个四元数（±q）。按四次（720°）读数才回到 q = +1。S³ 剖面里青点与品红点（q 与 −q）恰好互换位置——这就是双重覆盖的几何形态。</p>
+          <div class="ctl" id="l-exercise-12">
+            <div class="ctl-name">第 12 题 · 用累计旋转和 q 验证双重覆盖</div>
+            <p><span class="k k1">题</span>从单位姿态绕同一轴转 360°、720°，哪一次机体朝向复原？哪一次四元数也回到初值？</p>
+            <p><span class="k k2">验证</span>进入「4D 立体投影」，先点「右乘 i」旁的「重置」，确认累计 0°、q=+1。只按「右乘 i」，每次等动画结束，在第 2 次和第 4 次记录「累计旋转」、q 分量和机体朝向。中途按错就从重置重新开始。</p>
+            <div data-claim="exercise-double-cover" data-claim-action="run-experiment" data-claim-target="proj">4D 覆盖</div>
+            <details class="exercise-answer"><summary>答案与解释</summary><p>两次都回到初始朝向。每次右乘 i 转 180°，两次累计 360°，i²=−1，q=(−1,0,0,0)。四次累计 720°，i⁴=+1，q=(1,0,0,0)。q 和 −q 表示同一旋转，累计转角记录走过的路径。</p></details>
           </div>
         </section>
       </article>
@@ -4949,9 +4985,7 @@ export function applyMagCalibration(m, cal) {
             <li><b>交变干扰（随油门变化的磁场）</b>——它在时间上变，任何静态补偿都追不上。
               工程上的三条路：把磁力计<b>放远</b>（物理上最有效：多 5 cm 就可能少一个数量级）、
               用滤波层拒绝被污染的观测（本装置的门控与量纲判定）、把观测噪声 R 调大让它少说话。
-              本装置的「磁干扰强度」滑块就是这一项，把它拉到 0.5 再看：简化 MARG 的偏航均值 8.5°，
-              而完整 MARG（用整条磁场向量、含磁倾角约束）只有 1.0°——注意这不是校准的功劳，
-              是<b>用「磁场模长与倾角应该稳定」这条先验把干扰摊薄</b>了。</li>
+              用「磁干扰强度」模拟动态干扰。比较两种磁修正时先固定硬铁与噪声，分别记录总角误差和倾角，再判断哪种模式适合当前工况。</li>
             <li><b>交叉项软铁（椭球轴与机体轴不对齐）</b>——需要 3×3 全矩阵拟合。
               本装置的对角近似在软铁 0.40 时把误差从 15.35° 压到 8.87°（减半），剩下的就是这一项。
               真机上如果残差一直压不下去，就该上完整椭球拟合，而不是反复重做采样。
@@ -5047,7 +5081,7 @@ export function applyMagCalibration(m, cal) {
                 <td>「位置漂移大得离谱（几百米/几分钟）」</td>
                 <td>这不是故障，是纯惯导的固有性质：陀螺零偏在位置通道被三次方放大，加速度计噪声又被积分两次。
                   真实串口 / 回放模式下尤其明显——正因如此真实系统必须靠 GNSS/里程计/ZUPT 约束</td>
-                <td>看「惯性导航」面板：把零偏调到 1°/s 跑 30 秒，纯积分 ≈700 m 而卡尔曼 ≈1.6 m；
+                <td>看「惯性导航」面板：默认悬停微扰、种子 24301，30 秒后纯积分水平位移约 700 m，卡尔曼约 3.33 m；
                   想看清早期演化把量程切到「固定 5 m」</td>
               </tr>
               <tr>
@@ -5420,7 +5454,7 @@ export function applyMagCalibration(m, cal) {
             <thead><tr><th>项</th><th>本装置的做法</th><th>真实工程的做法 / 影响</th></tr></thead>
             <tbody>
               <tr><td>地磁场模型</td><td>固定 50 μT、磁倾角 49°、<b>磁偏角按 0 处理</b>（磁北即真北）</td><td>实际需按经纬度与日期查 WMM（磁偏角在中国大部分地区可达 ±10° 量级）。所以本装置给出的「偏航」是磁航向，不是真航向</td></tr>
-              <tr><td>默认磁修正形态</td><td><b>简化版</b>：磁只约束偏航（可用「磁修正形态」切到完整 MARG）</td><td>文献标准做法的参考场由测量本身构造（磁倾角补偿），干净磁场下两者等价，磁场脏时完整版明显更优（自检实测 8.5° → 1.0°）</td></tr>
+              <tr><td>默认磁修正形态</td><td><b>简化版</b>：Mahony 只取磁修正的机体 Z 分量，机体倾斜时横滚、俯仰也会变化</td><td>Mahony 对实测和预测磁向量都归一化，权重 0.5。完整模式的参考场由测量构造，实际误差随工况变化</td></tr>
               <tr><td>卡尔曼状态</td><td>6 维 [δθ, δb]（姿态 + 陀螺零偏）</td><td>组合导航级是 15 态起步（加速度计零偏、速度、位置）乃至 24 态。本装置是它的姿态子集，结构同源、维度更小</td></tr>
               <tr><td>卡尔曼数值实现</td><td>Φ ≈ I + F·dt；默认 40° 固定角门控、不做注入后协方差重置</td><td>可选 χ² 门控和一阶 P ← G·P·Gᵀ 重置；两项都不会把一阶 Φ 改为矩阵指数</td></tr>
               <tr><td>磁力计标定</td><td>球拟合 + <b>对角</b>软铁缩放</td><td>完整做法是 3×3 椭球拟合（含交叉项与非正交安装误差）。对角近似的天花板已量化：软铁 0.40 时标定把偏航误差从 15.35° 压到 8.87°，剩下的交叉项收不掉；覆盖度不足时近似会把误差抄进参数（实测：只在一个平面内采样、应用后偏航 RMS 从 17.8° 恶化到 36.8°）。详见 <a href="#magcal">磁力计校准</a></td></tr>
@@ -5429,7 +5463,7 @@ export function applyMagCalibration(m, cal) {
               <tr><td>SO(3) 倾角/偏航指标</td><td>用 **log 旋转向量**（θ·axis，θ∈[0,π]）按世界重力方向拆分：90°/180° 都报真值</td><td>这正是 SO(3) 测地分解的定义；旧的 2·vec(q) 小角近似在 90° 低报 10%、180° 报 114.6°，只适合小误差</td></tr>
               <tr><td>校准的独立验证</td><td>合成样本复用**生产传感器链路**（`accelChannel`）；「后段留出」是**前段训练、后段评分**（时间块留出）</td><td>两者都是「防止自评自」的最低要求；真实验收仍需跨温度/跨姿态分布的外场数据，本装置不假装已有</td></tr>
               <tr><td>传感器时延</td><td>群延迟 + 三路延迟差；<b>非整数延迟按相邻两帧线性插值</b>，输出带各通道自己的采样时刻（面板显示三路滞后毫秒数）</td><td>真实器件的时延还包含抖动与滤波器群延迟的温度漂移；本模型够用来看清 ω·τ 的主导效应，也能演示「三路时间戳不同步」比整帧延后更接近真实</td></tr>
-              <tr><td>界面与批量的同等性</td><td>界面主循环与批量/离线内核**共用同一份解算调度**（抽帧 + 静止粗对准 + 校准链 + A/B 同步），并有同 seed 逐帧比对断言（≤3e-6°）</td><td>仍不等价的部分：界面还有 A/B 双组、闭环、INS、串口/回放调度与校准采集状态机，runner 只覆盖「单组 + 理想飞控 + 生成式数据源」。真机长时间挂机（拔插、离开范围、内存）只有脚本与短测，缺现场分钟级实测</td></tr>
+              <tr><td>界面与批量的同等性</td><td>界面主循环与批量/离线内核**共用同一份解算调度**（抽帧 + 静止粗对准 + 校准链 + A/B 同步），闭环反馈与理想控制均按相同种子逐帧核对（角差小于 0.001°）</td><td>离线 runner 使用单组生成式数据源。A/B 双组、INS、串口或回放调度与校准采集状态机由界面管理。真机长时间挂机（拔插、离开范围、内存）只有脚本与短测，缺现场分钟级实测</td></tr>
               <tr><td>批量评测的调度</td><td>浏览器支持 Web Worker 时整批发给它跑（页面不卡），否则回退主线程分片；两条路径共用同一个运行内核与聚合口径</td><td>真机/云端工程会在多进程或集群上并行；这里的边界是「单个浏览器标签页内不阻塞交互」</td></tr>
               <tr><td>校准的独立验证</td><td>模拟模式下用<b>另一批新样本 + 真值姿态</b>量出标定前后的航向/模长误差；真实模式下只能用已采样本回看（没有真值）</td><td>工程上还需要「不同温度/姿态区间的独立验证集」与长时间挂机复测；本装置的验证能证明"校准在这批数据上有效"，不能替代外场验收</td></tr>
               <tr><td>NIS / NEES 的统计对象</td><td>NIS 用重力观测残差，NEES 用姿态/零偏相对真值的小角误差——两者<b>不是同一个统计对象</b>，不能互相印证</td><td>严格的滤波器一致性检验会对每类残差分别做 χ² 白化与经验分布对照；本装置给出的是趋势指标（偏乐观/偏悲观），并已用自检确认它对 R/Q 失配单调响应</td></tr>
@@ -5472,7 +5506,7 @@ export function applyMagCalibration(m, cal) {
               用同一个渲染函数逐字核对——手改这里会被门禁拦下）。
               <!-- BENCH:BEGIN 由 npm run benchmark 生成；改算法/参数后重跑，不要手改 -->
 <ul class="bench-numbers">
-<li><b>悬停 30 s</b>（10 种子配对，15000 样本/次）：Mahony RMSE P50 <span class="mono">1.06°</span>、稳态 P95 <span class="mono">0.79°</span>；卡尔曼 RMSE P50 <span class="mono">1.20°</span>、稳态 P95 <span class="mono">1.13°</span></li>
+<li><b>悬停 30 s</b>（10 种子配对，15000 样本/次）：Mahony RMSE P50 <span class="mono">1.67°</span>、稳态 P95 <span class="mono">1.40°</span>；卡尔曼 RMSE P50 <span class="mono">1.20°</span>、稳态 P95 <span class="mono">1.13°</span></li>
 <li><b>卡尔曼一致性</b>（30 s）：姿态 NEES <span class="mono">29.17</span>（自由度 3）、重力 NIS <span class="mono">3.99</span>、重力接受率 <span class="mono">100.0%</span></li>
 <li><b>圆锥误差-采样率</b>（12 Hz / 120°/s，4 s，以 20000 Hz 为参考）：500 Hz <span class="mono">0.019°</span> → 250 Hz <span class="mono">0.058°</span> → 125 Hz <span class="mono">0.211°</span> → 100 Hz <span class="mono">0.326°</span> → 50 Hz <span class="mono">1.320°</span>——误差随采样率下降而单调上升</li>
 <li><b>TRIAD / QUEST 干净解</b>：误差 <span class="mono">0.000000°</span> / <span class="mono">0.000000°</span>（1e-12 量级）</li>
@@ -5587,7 +5621,7 @@ export function applyMagCalibration(m, cal) {
                   <b>串口协议三选一</b>：二进制帧（原有）/ <b>文本行</b>（主控 <span class="mono">Serial.print</span> 即可，
                   6/9/10 列、支持多种分隔符与时间戳列）/ <b>MAVLink v2 · RAW_IMU</b>（直连 PX4/ArduPilot，
                   带取反开关处理安装朝向）；三者的 crc/单位/符号口径都在文档里写明。
-                  <b>参数整定挑战</b>：三道有唯一答案的小任务，评分读「本轮评测」同一个 RMSE，样本不足不允许交卷。
+                  <b>参数整定挑战</b>：三道参数任务，评分读「本轮评测」同一个 RMSE，样本不足不允许交卷。
                   <b>误差分解</b>：玻璃盒里显示逐轴误差与总角距，回答「偏差主要在哪根轴上」。
                   <b>文档可用性</b>：公式块一键复制（Unicode 文本）、打印 / 存 PDF 只输出当前文档页。
                   工程侧抽出 <span class="mono">ui/canvas-util.ts</span>、<span class="mono">ui/ins-view.ts</span>、
@@ -5600,7 +5634,7 @@ export function applyMagCalibration(m, cal) {
                   新增「惯性导航（位置漂移）」面板：把五种算法的姿态估计各自代入<b>捷联力学编排</b>
                   （比力转导航系 → 加重力 → 积分两次），在俯视图上画出从原点出发的北-东轨迹，
                   并单列水平/垂直漂移读数。配套数学章「从姿态到位置：误差为什么按三次方长大」
-                  （含 ⅙·g·b·t³ 推导与实测对照表：1°/s 零偏 30 秒，纯积分 700 m vs 卡尔曼 1.6 m）。
+                  （含 ⅙·g·b·t³ 推导与实测对照表：默认悬停微扰 30 秒，纯积分约 700 m，卡尔曼约 3.33 m）。
                   HTML 契约检查新增两条：手册条目必须位于文档页内、文档容器的直接子元素必须全是分页
                   （两条都当场抓出了我这轮插错位置的内容）。
                 </td>

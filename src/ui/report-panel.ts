@@ -71,7 +71,7 @@ export function reportViewModel(report: ExperimentReport, origin: ReportOrigin):
       deg(m.max),
       sec(m.convergedAt),
     ]),
-    eventsSummary: events === null
+    eventsSummary: report.fromHistory ? "历史记录未保存事件，采集状态未知。" : events === null
       ? "本轮未开启诊断事件采集（events=null）——这不等于「没有事件」。"
       : events.length === 0
         ? "已开启事件采集，窗口内没有事件（events=[]）。"
@@ -81,7 +81,7 @@ export function reportViewModel(report: ExperimentReport, origin: ReportOrigin):
       e.kind,
       e.summary,
     ]),
-    comparisonSummary: report.comparison === null
+    comparisonSummary: report.fromHistory ? "历史记录未保存单变量对照，创建状态未知。" : report.comparison === null
       ? "本轮未创建单变量对照结果（comparison=null）。"
       : `已嵌入单变量对照：变量「${report.comparison.variable.label}」，A/B 各 ${report.comparison.a.metrics.length}/${report.comparison.b.metrics.length} 项指标；完整内容见下方 JSON。`,
     notes: [...report.notes],

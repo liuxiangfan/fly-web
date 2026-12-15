@@ -3,14 +3,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Worker } from "node:worker_threads";
 import { defaultExperimentConfig } from "../src/core/experiment-config";
-import { runExperiment, runExperimentDetailed, runExperimentDetailedAsync, MetricAccumulator, type HeadlessRunResult } from "../src/core/runner";
+import { runTrace, runExperiment, runExperimentDetailed, runExperimentDetailedAsync, MetricAccumulator, type HeadlessRunResult } from "../src/core/runner";
 import { acceptCandidate, applyTuningValues, candidateKey, effectiveBaselineValues, effectiveTuningValues, parseMahonyTuningTask, parseTuningTask, quantizeTuningValue, simulationSeedDependent, tuningKeys, tuningSeedGroups, TUNING_SCHEMA, type MadgwickTuningTask, type MahonyTuningTask, type SimulationTuningTask, type TuningDatasetRef } from "../src/core/tuning-spec";
 import { generateGrid } from "../src/core/tuning-search";
 import { evaluateHoldout, pairDelta, sameTuningValues, selectLockedCandidate, type TuningPair } from "../src/core/tuning-score";
 import { comparisonDiff } from "../src/core/comparison-config";
 import type { TuningRequest, TuningResponse } from "../src/core/tuning-protocol";
 import type { RecordedDataset } from "../src/core/tuning-recorded";
-import type { ReplayFrame } from "../src/core/replay";
+import { parseImuCsv, type ReplayFrame } from "../src/core/replay";
+import { ReplayPlayer } from "../src/core/replay-player";
+import { SolveLoop } from "../src/core/solve-loop";
+import { serializeRawImuCsv, type RawRow } from "../src/core/csv-export";
 import { ComplementaryEstimator } from "../src/estimators";
 import { buildTuningReport, serializeTuningReport, validateTuningReport } from "../src/core/tuning-report";
 import { buildAiTuningSummary, validateAiSuggestion } from "../src/core/ai-advisor";
@@ -269,7 +272,7 @@ test("已知 Ki 数值对照：0 / 0.05 / 0.5 稳态 RMSE 与生产学习证据�
   base.estimators.mahony.enabled = true;
   base.estimators.mahony.magEnabled = true;
   const values = [0, 0.05, 0.5].map(ki => runExperiment(applyTuningValues(base, { kp: 1, ki })).metrics.find(m => m.id === "mahony")!.steadyRmse);
-  const expected = [2.6304009092041056, 1.2794852075106424, 0.016280202313547803];
+  const expected = [5.3580192674184115, 3.5435368513369783, 0.5652269502686752];
   assert.deepEqual(values, expected);
   assert.ok(values[2] < values[1] && values[1] < values[0]);
   assert.equal(simulationSeedDependent(base), false, "零噪声固定初态换种子仅作重复性对照");
@@ -384,6 +387,54 @@ async function withWorker(body: (worker: Worker, messages: TuningResponse[], wai
   finally { worker.postMessage({ type: "fixture-close" }); await exited; }
 }
 const terminal = (jobId: number) => (m: TuningResponse): boolean => m.jobId === jobId && ["done", "cancelled", "error"].includes(m.type);
+
+test("同种子闭环反馈实测会改变 IMU，Worker 须在首个试次前拒绝", async () => {
+  const t = task();
+  Object.assign(t.baseConfig, { closedLoop: true, autoCoarseAlign: false, durationSec: 0.4 });
+  delete t.baseConfig.feedbackSource; // 旧档默认 Mahony。
+  const raw = (kp: number) => runTrace(applyTuningValues(t.baseConfig, { kp, ki: 0.05 })).steps.map(s => s.raw);
+  const a = raw(1), b = raw(5);
+  assert.deepEqual(a[0], b[0]);
+  assert.ok(a.some((s, i) => s.gyro[0] !== b[i].gyro[0]), "待调姿态已反馈给后续轨迹");
+  await withWorker(async (worker, messages, wait) => {
+    worker.postMessage({ type: "start", jobId: 1, task: t, buildId: "feedback", singleCandidate: { kp: 5, ki: 0.05 } } satisfies TuningRequest);
+    const response = await wait(terminal(1));
+    assert.ok(response.type === "error"); assert.match(response.message, /闭环.*输入.*真值/);
+    assert.equal(messages.length, 1);
+  });
+  t.baseConfig.feedbackSource = "truth";
+  assert.deepEqual(raw(1), raw(5));
+  assert.equal(parseTuningTask(t).ok, true);
+  t.baseConfig.feedbackSource = "comp";
+  t.baseConfig.autoCoarseAlign = true;
+  assert.equal(parseTuningTask(t).ok, false, "共享粗对准可通过另一估计器反馈");
+  t.simulation.scenarios = ["coordinatedTurn"];
+  assert.equal(parseTuningTask(t).ok, true, "运动学剧本不用反馈");
+  t.simulation.scenarios.push("hover");
+  assert.equal(parseTuningTask(t).ok, false, "须检查全部工况");
+});
+
+test("实际 Worker：闭环跨运动学工况的报告和 AI 摘要按试次规范化，仍拒绝篡改", async () => {
+  await withWorker(async (worker, _messages, wait) => {
+    const t = compTask();
+    Object.assign(t.baseConfig, { durationSec: 0.4, steadyFromSec: 0.2, closedLoop: true, feedbackSource: "truth" });
+    t.simulation.scenarios = ["manual", "coordinatedTurn"];
+    t.simulation.searchSeeds = [11];
+    worker.postMessage({ type: "start", jobId: 1, task: t, buildId: "mixed" } satisfies TuningRequest);
+    const response = await wait(terminal(1));
+    assert.ok(response.type === "done", response.type === "error" ? response.message : response.type);
+    const result = response.result;
+    assert.deepEqual(result.baseline.map(r => r.run.config.closedLoop), [true, false]);
+    const report = () => buildTuningReport({ createdAtIso: "2026-12-05T00:00:00Z", buildId: "mixed", task: t, result });
+    const history = validateTuningReport(JSON.parse(serializeTuningReport(report())));
+    assert.equal(buildAiTuningSummary(t, result).estimator, "comp");
+    history.task.baseConfig.feedbackSource = "comp";
+    assert.throws(() => validateTuningReport(history), /闭环.*输入/);
+    result.baseline[0].run.config.closedLoop = false;
+    assert.throws(report, /冻结任务/);
+    assert.throws(() => buildAiTuningSummary(t, result), /冻结任务/);
+  });
+});
 
 test("实际 Worker：α 网格、独立验证和报告只包含本地互补滤波参数", async () => {
   await withWorker(async (worker, _messages, wait) => {
@@ -715,6 +766,57 @@ test("实际 Worker：Madgwick 实录物理、静止与诊断均使用 β 和同
       }
     }
   });
+});
+
+test("实际 Worker：不同文件摘要、校准声明、参考和时间原点不能使全帧导出成为独立输入", async () => {
+  await withWorker(async (worker, messages, wait) => {
+    const search = recordedFake(true), holdout = recordedFake(true);
+    for (const f of search.frames) { f.tMs += 3210.1234; f.gyroDps[0] = 1.12345678; }
+    Object.assign(holdout, { id: "other", role: "holdout", sha256: "c".repeat(64), imuCalibrated: true });
+    for (const f of holdout.frames) { f.gyroDps[0] = 1.123457; f.qTrue = { w: 0, x: 0, y: 1, z: 0 }; }
+    const t = recordedTask("physical", search);
+    t.datasets!.holdout = { ...t.datasets!.search, id: holdout.id, sha256: holdout.sha256, role: "holdout", imuCalibrated: true };
+    t.holdoutIndependent = true;
+    worker.postMessage({ type: "start", jobId: 1, task: t, buildId: "roundtrip", recorded: { search, holdout }, singleCandidate: { kp: 2, ki: 0.2 } } satisfies TuningRequest);
+    const response = await wait(terminal(1));
+    assert.ok(response.type === "error"); assert.match(response.message, /IMU 输入相同/);
+    assert.equal(messages.length, 1);
+  });
+});
+
+test("实际 Worker：半微秒边界的回放经拆步和全帧 CSV 往返后不能再次验收", async () => {
+  const source = parseImuCsv(["# imu=raw",
+    "t_us,gyro_x_rad,gyro_y_rad,gyro_z_rad,accel_x_g,accel_y_g,accel_z_g,mx,my,mz,external_ref_qw,external_ref_qx,external_ref_qy,external_ref_qz",
+    ...Array.from({ length: 25 }, (_, i) => `${i * 333333.5},0.1,0,0,0,0,-1,30,0,40,1,0,0,0`),
+  ].join("\n"));
+  assert.equal(source.frames.length, 25);
+  const player = new ReplayPlayer(), rows: RawRow[] = [];
+  const loop = new SolveLoop({ estimators: [new ComplementaryEstimator()], solveRateHz: 0,
+    calibrate: { mag: v => v, accel: v => v }, magEnabled: true, autoCoarseAlign: false,
+    onFrame: ({ t, sample }) => rows.push({ t, ...sample, qTrue: source.frames[rows.length].qTrue }) });
+  player.load(source.frames, 0);
+  for (let tick = 0; tick < 2; tick++) player.advanceWork(0, ({ first, frame: f, dtSec, tSec, budgetSec }) => {
+    if (first) assert.ok(loop.enqueueFrame({ gyro: f.gyroDps.map(v => v * Math.PI / 180) as RawRow["gyro"],
+      accel: f.accelMs2, mag: f.magUt, hasMag: f.hasMag }, dtSec, tSec));
+    return loop.drain(0.05, 4000, budgetSec).processedSec;
+  }, 5);
+  const exported = parseImuCsv(serializeRawImuCsv(rows, ["# imu=raw"], "external"));
+  assert.equal(exported.frames.length, 25);
+  assert.ok(exported.hasTruth);
+  const search = { ...recordedFake(true), frames: source.frames };
+  const holdout: RecordedDataset = { ...search, id: "export", role: "holdout", sha256: "c".repeat(64), frames: exported.frames };
+  const t = recordedTask("physical", search);
+  t.datasets!.search.durationSec = player.durationSec;
+  t.datasets!.holdout = { ...t.datasets!.search, id: holdout.id, sha256: holdout.sha256, role: "holdout" };
+  t.holdoutIndependent = true;
+  await withWorker(async (worker, _messages, wait) => {
+    worker.postMessage({ type: "start", jobId: 1, task: t, buildId: "roundtrip", recorded: { search, holdout }, verifyCandidate: { kp: 2, ki: 0.2 } } satisfies TuningRequest);
+    const response = await wait(terminal(1));
+    assert.ok(response.type === "error", `第22帧 ${rows[21].t} s，验收结果 ${response.type === "done" ? response.result.mode : response.type}`);
+    assert.match(response.message, /IMU 输入相同/);
+  });
+  assert.equal(rows[21].t, 7.0000035);
+  assert.equal(Math.round(exported.frames[21].tMs * 1000), 7000004);
 });
 
 test("实际 Worker：日志指纹不匹配时拒绝，不消费伪造数据", async () => {

@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { readProvenance, distHashOf } from "./build-provenance.mjs";
 import { sourceDigest } from "./source-digest.mjs";
+import { assertDesktopScripts } from "./startup-scripts.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const source = sourceDigest(root);
@@ -14,6 +15,7 @@ for (const target of ["web", "desktop"]) {
   assert.equal(provenance.sourceDigest, source.digest, `${target}: source identity`);
   assert.equal(provenance.distHash, distHashOf(dir), `${target}: artifact identity`);
   const html = readFileSync(join(dir, "index.html"), "utf8");
+  if (target === "desktop") assertDesktopScripts(html);
   const assets = readdirSync(join(dir, "assets"));
   const scripts = assets.filter(name => name.endsWith(".js"));
   const js = scripts.map(name => readFileSync(join(dir, "assets", name), "utf8")).join("\n");

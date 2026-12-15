@@ -407,6 +407,37 @@ test("回看：prev/next 按时间顺序移动，边界停住不重复通知", (
   assert.equal(h.calls.exits, 0);
 });
 
+test("回看：同刻按 seq 逐帧移动，刷新不跳回同刻首帧", () => {
+  const buffer = new ReviewBuffer(4);
+  for (const seq of [7, 2, 5]) buffer.push(makeFrame({ seq, t: 1 }));
+  buffer.push(makeFrame({ seq: 6, t: 1, runId: 2 }));
+  const h = makeHarness();
+  const api = createReviewPanelController({ ...h.deps, getBuffer: () => buffer });
+  api.seek(1);
+  assert.equal(api.frame()?.seq, 2);
+  api.next();
+  api.update();
+  assert.equal(api.frame()?.seq, 5);
+  api.next();
+  api.update();
+  assert.equal(api.frame()?.seq, 7);
+  api.prev();
+  assert.deepEqual(h.calls.entered.map(frame => frame.seq), [2, 5, 7, 5]);
+});
+
+test("回看：按键前选中帧刚被覆盖，不吸附到容差内另一帧再跳一步", () => {
+  const buffer = new ReviewBuffer(2);
+  buffer.push(makeFrame({ seq: 0, t: 1 }));
+  const h = makeHarness();
+  const api = createReviewPanelController({ ...h.deps, getBuffer: () => buffer });
+  api.toggle();
+  buffer.push(makeFrame({ seq: 1, t: 1.01 }));
+  buffer.push(makeFrame({ seq: 2, t: 1.05 }));
+  api.next();
+  assert.deepEqual(h.cursors, [1, null]);
+  assert.match(api.state().note, /缓冲.*返回实时/);
+});
+
 test("回看：真实 ReviewBuffer 的 seek 容差口径一致", () => {
   const buffer = new ReviewBuffer(8);
   buffer.push(makeFrame({ runId: 5, seq: 0, t: 0 }));
@@ -516,6 +547,39 @@ test("证据导航：空帧、无真值误差和跨 runId 都明确失败", () =
   assert.match(result.note, /运行已切换/);
   assert.match(result.note, /#2/);
   assert.equal(h.calls.exits, 1);
+});
+
+test("证据导航：切换运行或手动回看后不再显示原来的不可用提示", () => {
+  const h = makeHarness([1, 2].map((runId) => makeFrame({ runId, totalDeg: null })));
+  const api = createReviewPanelController(h.deps);
+  const first = api.seekEvidence(0);
+  api.update();
+  assert.equal(api.evidence().note, first.note);
+  h.run.value = 2;
+  api.update();
+  assert.equal(api.state().runId, 2);
+  assert.match(api.state().note, /实时模式/);
+
+  api.seekEvidence(0);
+  api.toggle();
+  api.update();
+  assert.match(api.state().note, /正在回看历史/);
+  api.toggle();
+  api.update();
+  assert.match(api.state().note, /实时模式/);
+});
+
+test("证据导航：两次刷新之间仅中间帧误差有效也会解除提示", () => {
+  const buffer = new ReviewBuffer(4);
+  buffer.push(makeFrame({ totalDeg: null }));
+  const h = makeHarness();
+  const api = createReviewPanelController({ ...h.deps, getBuffer: () => buffer });
+  assert.equal(api.seekEvidence(0).moved, false);
+  buffer.push(makeFrame({ seq: 1, totalDeg: 2 }));
+  buffer.push(makeFrame({ seq: 2, totalDeg: null }));
+  api.update();
+  assert.match(api.state().note, /实时模式/);
+  assert.equal(api.seekEvidence(0).frame?.seq, 1);
 });
 
 test("证据窗口：只含当前帧 ±0.25 s 闭区间事件，事实与解释不自动判根因", () => {
@@ -969,14 +1033,48 @@ test("mountReviewPanel：动态创建按钮、禁用状态与状态机联动", (
   assert.ok(body);
   assert.ok(body.innerHTML.includes("正在回看历史"));
   assert.ok(body.innerHTML.includes("实际消费"));
+  let content = body.innerHTML;
+  let rewrites = 0;
+  Object.defineProperty(body, "innerHTML", {
+    get: () => content,
+    set: (html: string) => { content = html; rewrites++; },
+  });
+  api.update();
+  assert.equal(rewrites, 0, "同帧内容不变时保留手算表格、文本选择与滚动位置");
 
   prev.click();
+  assert.equal(rewrites, 1, "切换历史帧应更新读数");
   assert.equal(api.state().t, 0.2);
   exit.click();
   assert.equal(api.state().active, false);
   assert.equal(h.calls.exits, 1);
   assert.equal(prev.disabled, true);
   assert.equal(exit.disabled, true);
+});
+
+test("mountReviewPanel：最大误差不可用原因跨刷新可见，出现有效误差后恢复实时提示", () => {
+  const frames = [makeFrame({ truthKind: "none", totalDeg: null })];
+  const h = makeHarness(frames);
+  const root = new FakeRoot();
+  const api = mountReviewPanel(root as unknown as HTMLElement, h.deps);
+  const body = allElements(root).find((element) => element.className === "review-body");
+  assert.ok(body);
+  actionButton(root, "evidence-max").click();
+  const reason = api.state().note;
+  assert.match(reason, /无真值|没有可用.*总误差/);
+  api.update();
+  frames.push(makeFrame({ seq: 1, truthKind: "mahony", totalDeg: null }));
+  api.update();
+  assert.ok(body.innerHTML.includes(reason));
+  assert.equal(api.evidence().note, reason);
+  assert.equal(h.buffer.listCalls, 1, "刷新不应反复复制整个回看窗口");
+
+  frames.push(makeFrame({ seq: 2, totalDeg: 0 }));
+  api.update();
+  assert.match(body.innerHTML, /实时模式/);
+  assert.equal(api.state().active, false);
+  assert.deepEqual(h.calls.entered, []);
+  assert.deepEqual(h.cursors, []);
 });
 
 test("mountReviewPanel：证据导航按钮复用 seek 同帧，并提供已有观测文档入口", () => {

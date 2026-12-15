@@ -5,7 +5,7 @@
  * - 本模块**不** import `learning-activity-data.ts`，题目从 `public/data/activities.json` fetch；
  * - 不修改 index.html / 全局样式：所有 DOM 由 JS 创建，只复用现有 `.panel-section`、`.btn`、
  *   `.doc-page`、`.tscroll` 等类；
- * - 不写 localStorage / sessionStorage，所有记录只存在于本面板实例的内存里；
+ * - 仅题目进度与个人笔记保存在本浏览器，尝试详情与反思只留在内存里；
  * - 所有动态文本一律走 `textContent` / `textarea.value`，不拼 `innerHTML`；
  * - `mount()` 与 `run()` 都把错误转成面板提示 + toast，不返回未处理的 rejection。
  */
@@ -20,6 +20,8 @@ import type { EstimatorId, ExperimentConfig } from "../core/experiment-config";
 import type { EstimatorRunMetrics, RunTermination } from "../core/runner";
 import {
   LEARNING_METRIC_KEYS,
+  PREDICTION_CAVEAT,
+  displayedMetric,
   parseLearningActivities,
   type EvidencePatchOverride,
   type EvidencePredicate,
@@ -51,6 +53,7 @@ import {
 } from "./activity-state";
 import type { TaskDescriptor } from "./task-strip";
 import { mountClaimLinks } from "./claim-links";
+import { loadStudyProgress, saveStudyProgress, studyLocks } from "./learning-store";
 
 export interface LearningPanelDeps {
   /**
@@ -66,9 +69,10 @@ export interface LearningPanelDeps {
   toast(msg: string, color?: string): void;
   /** 教材 claim 动作需要：关闭文档层并打开单变量对照台（主入口注入）。 */
   closeDocs?(): void;
+  openExperiment?(id: string, button: HTMLButtonElement, page: string): Promise<void>;
   loadExperiment?(id: string): Promise<void>;
   ensureComparison?(): Promise<{ freeze(): void; selectVariable(id: string): void }>;
-  onTask?(task: TaskDescriptor): void;
+  onTask?(task: TaskDescriptor, updateOnly: boolean): void;
   ensureTaskStrip?(): Promise<unknown>;
 }
 
@@ -104,7 +108,7 @@ export interface LearningPanelApi {
 export const EVIDENCE_DURATION_SEC = 5;
 
 /** fetch 的相对路径；测试与主入口都从这里取，避免两处硬编码漂移。 */
-export const ACTIVITIES_DATA_PATH = "data/activities.json";
+export const ACTIVITIES_DATA_PATH = "data/activities.json?v=7";
 
 /** 把相对路径解析为绝对 URL（纯函数，便于无 DOM 测试）。 */
 export function activitiesDataUrl(baseURI: string): string {
@@ -119,6 +123,7 @@ export function activitiesDataUrl(baseURI: string): string {
  */
 function applyEvidencePatch(config: ExperimentConfig, patch: EvidencePatchOverride): void {
   if (patch.durationSec !== undefined) config.durationSec = patch.durationSec;
+  if (patch.steadyFromSec !== undefined) config.steadyFromSec = patch.steadyFromSec;
   if (patch.scenario !== undefined) config.scenario = patch.scenario;
   if (patch.imu !== undefined) Object.assign(config.imu, patch.imu);
   if (patch.magEnabled !== undefined) {
@@ -276,10 +281,14 @@ const METRIC_LABELS = {
   n: "样本数",
   mean: "平均误差",
   rmse: "全程 RMSE",
+  last: "末帧误差",
   max: "峰值误差",
   p50: "P50 误差",
   p95: "P95 误差",
   steadyRmse: "稳态 RMSE",
+  steadyMean: "稳态均值",
+  steadyErrorStdDeg: "稳态总体标准差",
+  steadyN: "稳态样本数",
   tiltRmse: "倾角 RMSE",
   yawRmse: "偏航 RMSE",
   convergedAt: "收敛时刻",
@@ -289,10 +298,14 @@ const METRIC_LABELS = {
 const METRIC_UNITS = {
   mean: "°",
   rmse: "°",
+  last: "°",
   max: "°",
+  steadyN: "个",
   p50: "°",
   p95: "°",
   steadyRmse: "°",
+  steadyMean: "°",
+  steadyErrorStdDeg: "°",
   tiltRmse: "°",
   yawRmse: "°",
   convergedAt: "s",
@@ -387,7 +400,7 @@ export interface EvidenceRunResult {
 }
 
 function formatNumber(value: number): string {
-  return String(Math.round(value * 100) / 100);
+  return String(displayedMetric(value));
 }
 
 function runOf(
@@ -452,17 +465,26 @@ function evaluatePredicate(
     );
     if (!other.ok) return other;
     const delta = Math.abs(selected.value - other.value);
-    const value = compareMetric(selected.value, predicate.op, other.value) &&
-      (predicate.minDelta === undefined || delta >= predicate.minDelta);
-    const opText = predicate.op === "gt" ? ">" : predicate.op === "lt" ? "<" : "=";
+    const threshold = predicate.tolerance ?? predicate.minDelta;
+    // 2.14 − 1.14 在浮点数中略大于 1。容差和最小差值共用舍入误差判断。
+    const roundoff = Number.EPSILON * Math.max(Math.abs(selected.value), Math.abs(other.value));
+    const exceeds = threshold !== undefined && delta - threshold > roundoff;
+    const value = predicate.tolerance !== undefined && predicate.op === "eq"
+      ? !exceeds
+      : compareMetric(selected.value, predicate.op, other.value) && (threshold === undefined || exceeds);
+    const left = formatNumber(selected.value);
+    const right = formatNumber(other.value);
+    const opText = delta === 0 ? "=" : left === right ? "≈" : selected.value > other.value ? ">" : "<";
+    const gap = delta > 0 && displayedMetric(delta) === 0 ? "不到 0.01" : formatNumber(delta);
+    const difference = threshold === undefined ? ""
+      : exceeds && displayedMetric(delta) === threshold ? `，差值略超过 ${formatNumber(threshold)} ${unit}`
+      : `，相差 ${gap} ${unit}（${exceeds ? "超过" : "不超过"} ${formatNumber(threshold)} ${unit}）`;
     return {
       ok: true,
       value,
       note:
-        `${label}（${predicate.estimator}）：${predicate.run}=` +
-        `${formatNumber(selected.value)}${unit ? ` ${unit}` : ""} ${opText} ` +
-        `${predicate.otherRun}=${formatNumber(other.value)}${unit ? ` ${unit}` : ""}` +
-        (predicate.minDelta === undefined ? "" : `，Δ=${formatNumber(delta)} ${unit}（至少 ${formatNumber(predicate.minDelta)}）`),
+        `${label}（${predicate.estimator}）：${predicate.run}=${left}${unit ? ` ${unit}` : ""} ${opText} ` +
+        `${predicate.otherRun}=${right}${unit ? ` ${unit}` : ""}${difference}`,
     };
   }
 
@@ -530,7 +552,7 @@ export function evaluateEvidencePredicates(
       return { ok: false, error: `选项「${choice.id}」${evaluated.error}` };
     }
     truth.set(choice.id, evaluated.value);
-    if (evaluated.note) notes.push(evaluated.note);
+    if (evaluated.note && !notes.includes(evaluated.note)) notes.push(evaluated.note);
   }
   return { ok: true, truth, notes };
 }
@@ -608,6 +630,14 @@ export function evidenceFromRuns(
     return { ok: false, error: "预测类型与题目不符" };
   }
 
+  if (activity.id === "madgwick-beta-scan") {
+    for (const id of ["A", "B"]) {
+      const m = runOf(runs, id)?.metrics.find(item => item.id === "madg");
+      if (m?.steadyFromSec !== 12 || m.steadyN !== 4001 || !Number.isFinite(m.last) || !Number.isFinite(m.steadyErrorStdDeg)) {
+        return { ok: false, error: `${id}：稳态区间、样本数或误差统计不可用` };
+      }
+    }
+  }
   const evaluated = evaluateEvidencePredicates(activity, runs);
   if (!evaluated.ok) return evaluated;
 
@@ -620,12 +650,15 @@ export function evidenceFromRuns(
 
   const textBits: string[] = [];
   if (runs.length === 0) {
-    textBits.push("几何题：证据来自演示，无需复算");
-  } else if (base) {
-    textBits.push(base);
+    textBits.push("几何题：比较两个姿态的旋转关系，无需数值复算");
+  } else {
+    textBits.push(...evaluated.notes);
   }
-  if (evaluated.notes.length > 0) textBits.push(evaluated.notes.join("；"));
-  textBits.push(`选项按实测谓词整题口径${passed ? "一致" : "不一致"}`);
+  if (activity.id === "mahony-ki-bias") {
+    const c = selectForPredicate(runOf(runs, "C"), "C", "mahony", "steadyRmse");
+    if (!c.ok) return c;
+    textBits.push(`C（Ki=0.5）稳态 RMSE=${formatNumber(c.value)}°`);
+  }
 
   return {
     ok: true,
@@ -768,6 +801,27 @@ export function createLearningPanel<D extends LearningPanelDeps>(
   let nextRunId = 1;
   let claimsMounted = false;
   const instanceId = `lp${panelInstanceSeq++}`;
+  const study = loadStudyProgress();
+  const noteDrafts = new Map<string, { base: string; value: string; pending?: Promise<void> }>();
+  const pageOnly = !studyLocks();
+  let storageWarned = false;
+
+  async function persistStudy(noteId?: string, base?: string): Promise<boolean> {
+    study.selectedId = selectedId;
+    const saved = await saveStudyProgress(study, undefined, noteId, base);
+    if (noteId && selectedId !== noteId) return saved;
+    if (!saved && noteId && (study.notes[noteId] ?? "") !== base) {
+      notify("其他页面已更新本题笔记，未覆盖。请复制草稿后刷新核对。", "#fbbf24");
+    } else if (!saved && (!storageWarned || noteId)) {
+      storageWarned = true;
+      notify("未写入浏览器，进度与笔记仅保留在本页", "#fbbf24");
+    }
+    return saved;
+  }
+  function completeActivity(id: string): void {
+    if (!study.completed.includes(id)) study.completed.push(id);
+    void persistStudy();
+  }
 
   const lookup: LearningActivityLookup = (id) => byId.get(id);
 
@@ -861,7 +915,21 @@ export function createLearningPanel<D extends LearningPanelDeps>(
 
   // ---------- 渲染 ----------
 
-  function render(): void {
+  function render(activateTask = false): void {
+    const selected = currentActivity();
+    const status = currentState()?.current?.status;
+    if (selected && status) {
+      const next = status === "answering" ? "提交预测。"
+        : status === "predicted" ? (selected.evidencePatch ? "运行证据。" : "验证锁点几何关系。")
+        : status === "running" ? "运行中，等结果出现后再核对。"
+        : status === "failed" || status === "cancelled" ? "运行未完成，点「重来」再试。"
+        : "阅读解释，或重新挑战。";
+      deps.onTask?.({
+        kind: "learning", id: selected.id, title: `预测练习：${selected.title}`,
+        conditions: selected.evidencePatch ? "按题面固定条件离线复算" : "按题面角度核对几何关系",
+        variable: "先提交预测，再看结果", observe: "预测与实际结果的差异", next,
+      }, !activateTask);
+    }
     if (!panelRoot) return;
     const doc = panelRoot.ownerDocument;
     panelRoot.replaceChildren();
@@ -890,24 +958,29 @@ export function createLearningPanel<D extends LearningPanelDeps>(
     section.setAttribute("data-learning-panel", "");
     section.setAttribute("aria-label", "预测—验证式学习");
     section.append(element(doc, "h2", undefined, "预测—验证式学习"));
+    section.append(element(doc, "p", undefined, "编号对应教材自测题。✓ 表示已验证，答对与否请看结果判定。"));
     section.append(
       element(
         doc,
         "p",
         "plain",
-        "先锁定判断再复算。" +
-          "仅存本页内存。",
+        pageOnly ? "浏览器不支持跨页写入锁，进度与笔记仅保留在本页，刷新前请另存。" : __DESKTOP__ && window.experimentStore
+          ? "先锁定判断再复算。完成进度与笔记仅在本次桌面会话内保留，退出前请另存重要内容。"
+          : "先锁定判断再复算。完成进度与笔记保存在本浏览器，未完成尝试仅存内存。",
       ),
     );
 
     const chooser = element(doc, "div", "row btn-row");
     chooser.setAttribute("role", "group");
     chooser.setAttribute("aria-label", "选择学习活动");
-    activities.forEach((item, index) => {
+    const numbered = activities.map((item, index) => ({
+      item, number: Number(item.doc.anchor?.match(/^l-exercise-(\d+)$/)?.[1] ?? index + 1),
+    }));
+    numbered.sort((a, b) => a.number - b.number).forEach(({ item, number }) => {
       const active = item.id === activity?.id;
       const button = makeButton(
         doc,
-        `${index + 1}. ${item.title}`,
+        `${study.completed.includes(item.id) ? "✓ " : ""}${number}. ${item.title}`,
         active ? "btn primary" : "btn",
         () => setActivity(item.id),
       );
@@ -918,6 +991,7 @@ export function createLearningPanel<D extends LearningPanelDeps>(
 
     if (activity) {
       renderPrompt(doc, section, activity);
+      renderNotebook(doc, section, activity);
       if (panelError) {
         const error = element(doc, "div", "ctl");
         error.setAttribute("role", "alert");
@@ -943,6 +1017,7 @@ export function createLearningPanel<D extends LearningPanelDeps>(
     box.setAttribute("role", "alert");
     box.append(element(doc, "div", "ctl-name", "活动数据不可用"));
     box.append(element(doc, "p", "plain", message));
+    box.append(makeButton(doc, "重新加载活动", "btn", () => { if (root) void mount(root); }));
     section.append(box);
     panelRoot?.append(section);
   }
@@ -968,6 +1043,38 @@ export function createLearningPanel<D extends LearningPanelDeps>(
     if (activity.predictionHint) {
       card.append(fact(doc, "k1", "提示", activity.predictionHint));
     }
+    section.append(card);
+  }
+
+  function renderNotebook(doc: Document, section: HTMLElement, activity: LearningActivity): void {
+    const card = element(doc, "div", "ctl");
+    card.append(element(doc, "div", "ctl-name", pageOnly ? "个人笔记（仅本页）" : __DESKTOP__ && window.experimentStore ? "个人笔记（本次会话）" : "个人笔记（本浏览器保存）"));
+    const note = element(doc, "textarea");
+    note.rows = 3;
+    const { id } = activity;
+    const base = study.notes[id] ?? "";
+    const draft = noteDrafts.get(id) ?? { base, value: base, pending: undefined };
+    note.value = draft.value;
+    note.addEventListener("input", () => {
+      draft.value = note.value;
+      noteDrafts.set(id, draft);
+    });
+    note.setAttribute("aria-label", `「${activity.title}」个人笔记`);
+    card.append(note);
+    card.append(makeButton(doc, "保存笔记", "btn", () => {
+      const value = note.value;
+      // 连续保存沿用上一次成功写入的原文。等待期间可以继续输入、切题或重绘。
+      const save = async () => {
+        study.notes[id] = value;
+        if (!await persistStudy(id, draft.base)) return;
+        draft.base = value;
+        if (draft.value !== value || (noteDrafts.has(id) && noteDrafts.get(id) !== draft)) return;
+        noteDrafts.delete(id);
+        if (selectedId === id) notify("笔记已保存");
+      };
+      draft.pending = draft.pending ? draft.pending.then(save) : save();
+      return draft.pending;
+    }));
     section.append(card);
   }
 
@@ -1088,7 +1195,7 @@ export function createLearningPanel<D extends LearningPanelDeps>(
           doc,
           "p",
           "plain",
-          `至少填一端；判据是实测值是否落在你的区间内，不要求逐位相等。单位固定为 ${unit}。`,
+          `至少填一端。实测值四舍五入到小数点后两位再判定，等于上下限也算命中。单位固定为 ${unit}。`,
         ),
       );
     }
@@ -1125,7 +1232,7 @@ export function createLearningPanel<D extends LearningPanelDeps>(
       doc,
       current?.status === "running"
         ? "运行中…"
-        : `运行证据（离线复算 ${evidenceSec} s${runCount > 1 ? ` × ${runCount} 次` : ""}）`,
+        : !activity.evidencePatch ? "验证锁点几何关系" : `运行证据（离线复算 ${evidenceSec} s${runCount > 1 ? ` × ${runCount} 次` : ""}）`,
       "btn primary",
       () => {
         void run().catch((error: unknown) => {
@@ -1135,6 +1242,10 @@ export function createLearningPanel<D extends LearningPanelDeps>(
     );
     runButton.disabled = current?.status !== "predicted";
     row.append(runButton);
+    if (current?.status === "running") row.append(makeButton(doc, "取消运行", "btn", () => {
+      cancelActiveRun("已取消运行");
+      render();
+    }));
     form.append(row);
 
     if (
@@ -1194,13 +1305,13 @@ export function createLearningPanel<D extends LearningPanelDeps>(
     const unit =
       activity.expectedRange?.unit ??
       (current.prediction?.kind === "range" ? current.prediction.unit : metricUnit(activity.evidence.metric));
-    const actualText =
-      numeric === null
-        ? activity.evidencePatch
-          ? "不可用（不补 0）"
-          : "无需数值"
+    const actualText = activity.answerKind !== "range"
+      ? current.evidence.text
+      : numeric === null
+        ? "不可用（不补 0）"
         : `${metricDisplayName(activity.evidence.metric)} = ${formatNumber(numeric)}${unit ? ` ${unit}` : ""}`;
     result.append(fact(doc, "k1", "实际证据", actualText));
+    if (activity.id === "madgwick-beta-scan") renderBetaTable(doc, result, current.runResults);
     if (activity.expectedRange) {
       result.append(
         fact(
@@ -1212,11 +1323,12 @@ export function createLearningPanel<D extends LearningPanelDeps>(
       );
     }
     result.append(fact(doc, "k3", "判定", verdictLabel(current.comparison.verdict)));
-    result.append(element(doc, "p", undefined, current.comparison.explanation));
+    result.append(element(doc, "p", undefined,
+      activity.id === "madgwick-beta-scan" ? PREDICTION_CAVEAT : current.comparison.explanation));
 
     result.append(element(doc, "h3", undefined, "解释（证据就绪后）"));
     result.append(element(doc, "p", undefined, activity.explanation));
-    result.append(
+    if (activity.evidencePatch) result.append(
       element(
         doc,
         "p",
@@ -1291,13 +1403,37 @@ export function createLearningPanel<D extends LearningPanelDeps>(
     section.append(result);
   }
 
+  function renderBetaTable(doc: Document, parent: HTMLElement, runs: EvidenceRunSummary[] | null): void {
+    if (!runs) return;
+    const wrap = element(doc, "div", "tscroll");
+    wrap.dataset.betaScan = "true";
+    const table = element(doc, "table", "docs-table");
+    const head = element(doc, "thead");
+    const hr = element(doc, "tr");
+    for (const label of ["运行", "β", "稳态区间", "N", "均值（°）", "总体标准差（°）", "末帧（°）"]) hr.append(element(doc, "th", undefined, label));
+    head.append(hr);
+    table.append(head);
+    const body = element(doc, "tbody");
+    for (const run of runs) {
+      const metric = run.metrics.find(item => item.id === "madg");
+      const row = element(doc, "tr");
+      for (const value of [run.runId, run.runId === "A" ? "0.05" : "0.5", "12–20 s", metric?.steadyN, metric?.steadyMean?.toFixed(4), metric?.steadyErrorStdDeg?.toFixed(4), metric?.last?.toFixed(4)]) {
+        row.append(element(doc, "td", undefined, typeof value === "number" ? formatNumber(value) : String(value ?? "不可用")));
+      }
+      body.append(row);
+    }
+    table.append(body);
+    wrap.append(table);
+    parent.append(wrap);
+  }
+
   function renderHistory(
     doc: Document,
     section: HTMLElement,
     state: ActivityState | null,
   ): void {
     if (!state || state.history.length === 0) return;
-    section.append(element(doc, "h3", undefined, "尝试历史（仅内存）"));
+    section.append(element(doc, "h3", undefined, "尝试历史（未完成的仅存内存）"));
     const scroll = element(doc, "div", "tscroll");
     const table = element(doc, "table", "docs-table");
     const head = element(doc, "thead");
@@ -1367,7 +1503,8 @@ export function createLearningPanel<D extends LearningPanelDeps>(
       }
 
       if (!selectedId || !byId.has(selectedId)) {
-        const first = activities[0];
+        const saved = study.selectedId ? byId.get(study.selectedId) : undefined;
+        const first = saved ?? activities[0];
         if (first) {
           selectedId = first.id;
           ensureActivityState(first);
@@ -1385,9 +1522,9 @@ export function createLearningPanel<D extends LearningPanelDeps>(
           setActivity,
           toast: notify,
           closeDocs: deps.closeDocs,
+          openExperiment: deps.openExperiment,
           loadExperiment: deps.loadExperiment,
           ensureComparison: deps.ensureComparison,
-          onTask: deps.onTask,
           ensureTaskStrip: deps.ensureTaskStrip,
         });
       }
@@ -1408,16 +1545,14 @@ export function createLearningPanel<D extends LearningPanelDeps>(
       reportError(`未知学习活动：${id}`);
       return;
     }
-    if (selectedId === id) {
-      panelError = null;
-      render();
-      return;
+    if (selectedId !== id) {
+      if (activeRun) cancelActiveRun("已切题：原运行取消");
+      selectedId = id;
+      void persistStudy();
+      ensureActivityState(activity);
     }
-    if (activeRun) cancelActiveRun("已切题：原运行取消");
-    selectedId = id;
     panelError = null;
-    ensureActivityState(activity);
-    render();
+    render(true);
   }
 
   function submitPrediction(answer: PredictionAnswer): { ok: boolean; error?: string } {
@@ -1430,7 +1565,7 @@ export function createLearningPanel<D extends LearningPanelDeps>(
     states.set(activity.id, submitted.state);
     drafts.delete(activity.id);
     panelError = null;
-    render();
+    render(true);
     return { ok: true };
   }
 
@@ -1548,6 +1683,7 @@ export function createLearningPanel<D extends LearningPanelDeps>(
       }
 
       states.set(activity.id, completed.state);
+      completeActivity(activity.id);
       activeRun = null;
       panelError = null;
       render();

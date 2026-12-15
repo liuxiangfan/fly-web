@@ -37,6 +37,8 @@ export interface SolveContext {
   mag: V3;
   /** 仿真/数据时钟（秒） */
   t: number;
+  /** 本子步消费的源帧终点，拆步和跨拍时保持不变。 */
+  sourceT: number;
   /** 本帧是否发生了静止粗对准 */
   aligned: boolean;
 }
@@ -209,7 +211,7 @@ export class SolveLoop {
     // 对准事件只在这里发一次：checkStillness 不再自己发（复核 P2-3：一次 reset 曾触发两次 onAlign）
     if (aligned) this.onAlign?.(this.lastAlign as AlignEvent);
     if (solved && accel && mag) {
-      this.onSolve?.({ dt, sample, accel, mag, t, aligned });
+      this.onSolve?.({ dt, sample, accel, mag, t, sourceT: t, aligned });
     }
     return solved;
   }
@@ -274,7 +276,7 @@ export class SolveLoop {
       // 静止检测只累计实际处理的这一个子步，不提前借后续帧的dt/观测。
       const aligned = this.checkStillness(item.sample, step, item.cursor);
       if (aligned) this.onAlign?.(this.lastAlign as AlignEvent);
-      this.onSolve?.({ dt: step, sample: item.sample, accel: obs.accel, mag: obs.mag, t: item.cursor, aligned });
+      this.onSolve?.({ dt: step, sample: item.sample, accel: obs.accel, mag: obs.mag, t: item.cursor, sourceT: item.tEnd, aligned });
     }
     return { processedSec, substeps };
   }
@@ -309,12 +311,11 @@ export class SolveLoop {
 
   /** 校准后观测（供界面在解算之外读取，例如真实模式的读数显示） */
   observations(sample: ImuSample): { accel: V3; mag: V3 } {
-    return { accel: this.calibrate.accel(sample.accel), mag: this.calibrate.mag(sample.mag) };
+    return { accel: this.calibrate.accel(sample.accel), mag: sample.hasMag === false ? [0, 0, 0] : this.calibrate.mag(sample.mag) };
   }
 
   private updateEstimators(sample: ImuSample, dt: number): { accel: V3; mag: V3 } {
-    const mag = this.calibrate.mag(sample.mag);
-    const accel = this.calibrate.accel(sample.accel);
+    const { accel, mag } = this.observations(sample);
     for (const e of this.primary) e.update(sample.gyro, accel, mag, dt);
     for (const c of this.secondary) c.update(sample.gyro, accel, mag, dt);
     return { accel, mag };

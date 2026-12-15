@@ -24,6 +24,8 @@ export interface RawRow {
   gyro: V3;
   accel: V3;
   mag: V3;
+  hasMag?: boolean;
+  qTrue?: Quat;
 }
 
 /** 与 core/replay.ts 的识别规则对齐：导出即可回灌。 */
@@ -33,9 +35,9 @@ export const IMU_EXPORT_COLUMNS = [
   "mag_x_ut", "mag_y_ut", "mag_z_ut",
 ];
 
-function imuValues(sample: Pick<ImuSample, "gyro" | "accel" | "mag"> | null): number[] {
+function imuValues(sample: Pick<ImuSample, "gyro" | "accel" | "mag" | "hasMag"> | null): number[] {
   return sample
-    ? [...sample.gyro.map((v) => v * DEG), ...sample.accel, ...sample.mag]
+    ? [...sample.gyro.map((v) => v * DEG), ...sample.accel, ...(sample.hasMag === false ? [NaN, NaN, NaN] : sample.mag)]
     : new Array<number>(IMU_EXPORT_COLUMNS.length).fill(NaN);
 }
 
@@ -79,6 +81,17 @@ export function serializeAttitudeCsv(
   }, meta);
 }
 
-export function serializeRawImuCsv(rows: readonly RawRow[], meta: readonly string[]): string {
-  return csvDocument(["t_s", ...IMU_EXPORT_COLUMNS], rows, (row) => [row.t, ...imuValues(row)], meta);
+export function rawReferenceColumns(rows: readonly RawRow[], kind: ReferenceKind): string[] {
+  if ((kind !== "groundTruth" && kind !== "external") || !rows.length || !rows.every(row => row.qTrue)) return [];
+  return ["w", "x", "y", "z"].map(axis => `${kind === "external" ? "external_ref" : "truth"}_q${axis}`);
+}
+
+export function serializeRawImuCsv(rows: readonly RawRow[], meta: readonly string[], kind: ReferenceKind = "none"): string {
+  const ref = rawReferenceColumns(rows, kind);
+  return csvDocument(["t_s", ...IMU_EXPORT_COLUMNS, ...ref], rows, row => {
+    const values = [row.t, ...imuValues(row)];
+    const q = row.qTrue;
+    if (ref.length && q) values.push(q.w, q.x, q.y, q.z);
+    return values;
+  }, meta);
 }

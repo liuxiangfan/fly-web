@@ -700,10 +700,39 @@ const dirty: ImuParams = { gyroBiasDps: 1, gyroNoiseDps: 0.2, gyroWalkDps: 0, gy
   }
   const e = qToEuler(mahony.q);
   const yawErr = Math.abs(e.yaw - 40 * RAD) * DEG;
+
+  // A4：重力对齐、零角速度，单步修正只来自磁场。先在 NED 手算两单位向量的叉积。
+  const east = 10 * RAD, c = Math.cos(49 * RAD), s = Math.sin(49 * RAD);
+  const expectedZ = -0.5 * c * c * Math.sin(east);
+  const expectedTilt = qRotInv(qTrue, [0.5 * c * s * Math.sin(east), 0.5 * c * s * (1 - Math.cos(east)), expectedZ]);
+  const step = (mode: "yaw" | "full", q = qId(), field = 50, enabled = true) => {
+    const m = new MahonyEstimator();
+    m.reset(q);
+    m.kp = 1;
+    m.ki = 0;
+    m.rampEnabled = false;
+    m.magMode = mode;
+    m.magEnabled = enabled;
+    const mag = qRotInv(q, [field * c * Math.cos(east), field * c * Math.sin(east), field * s]);
+    m.update([0, 0, 0], qRotInv(q, [0, 0, G_ACC]), mag, H);
+    return m.telemetry;
+  };
+  const yawZ = step("yaw").correction[2], fullZ = step("full").correction[2];
+  const levelOk = [yawZ, fullZ].every(z => Math.abs(z - expectedZ) <= 1e-6);
+  // 倾斜且场强改成门内的 40 μT，方向不变。简化版只加机体 Z，完整版保留全部三轴。
+  const tiltYaw = step("yaw", qTrue, 40).correction, tiltFull = step("full", qTrue, 40).correction;
+  const tiltOk = expectedTilt.every((v, i) =>
+    Math.abs(tiltFull[i] - v) <= 1e-6 && Math.abs(tiltYaw[i] - (i === 2 ? v : 0)) <= 1e-6);
+  const skipOk = (["yaw", "full"] as const).every(mode => {
+    const off = step(mode, qId(), 50, false), invalid = step(mode, qId(), 100);
+    return off.magState === "disabled" && invalid.magState === "invalid" &&
+      [off, invalid].every(t => !t.magValid && t.correction.every(v => v === 0) && t.detail.eIntMag === 0);
+  });
   check(
     "MARG Mahony：磁开偏航收敛",
-    yawErr < 5,
-    `12s 偏航误差 ${yawErr.toFixed(2)}°（应 <5°）；磁航向读数 ${(mahony.telemetry.detail.yawMagDeg ?? NaN).toFixed(1)}°`,
+    yawErr < 5 && levelOk && tiltOk && skipOk,
+    `12s 偏航误差 ${yawErr.toFixed(2)}°（应 <5°）；磁航向读数 ${(mahony.telemetry.detail.yawMagDeg ?? NaN).toFixed(1)}°；` +
+      `水平 Z 简化/完整 ${yawZ.toFixed(8)}/${fullZ.toFixed(8)} rad/s（应 ${expectedZ.toFixed(8)}）；倾斜分轴=${tiltOk}；禁磁与越界零修正=${skipOk}`,
   );
 }
 
@@ -1736,13 +1765,11 @@ const dirty: ImuParams = { gyroBiasDps: 1, gyroNoiseDps: 0.2, gyroWalkDps: 0, gy
   );
 }
 
-// 45. 完整 MARG（磁倾角补偿参考场）vs 简化 MARG（磁只约束偏航）
-//     两者在干净磁场下等价；收益在磁场被交变干扰污染时显现——
-//     完整版用整条磁场向量做误差，且参考场由测量本身构造（倾角自洽），
-//     简化版从脏数据里解一个倾斜补偿航向，被干扰牵着走。
+// 45. Mahony 同权对照：简化版取固定参考场叉积的机体 Z，完整版按实测磁倾角修正三轴。
+//     只对本段复合机动和交变干扰比较姿态角误差，不预设哪种模式普遍更优。
 {
   const runMarg = (mode: "yaw" | "full", p: ImuParams) => {
-    const world = new World(scenarios.composite);
+    const world = new World(scenarios.composite, 42);
     const e = new MahonyEstimator();
     e.magEnabled = true;
     e.magMode = mode;
@@ -1765,12 +1792,15 @@ const dirty: ImuParams = { gyroBiasDps: 1, gyroNoiseDps: 0.2, gyroWalkDps: 0, gy
   const cleanFull = runMarg("full", clean);
   const disturbYaw = runMarg("yaw", { ...clean, disturbMag: 0.5 });
   const disturbFull = runMarg("full", { ...clean, disturbMag: 0.5 });
+  // A4：消除简化版 50 倍场强增益后，原来的 3 倍/5 倍优势不成立。按与 golden 相同的精度锁定两组实测。
+  const stats = (r: ReturnType<typeof runMarg>) => `${r.mean.toFixed(4)}/${r.peak.toFixed(4)}`;
+  const yawStats = stats(disturbYaw), fullStats = stats(disturbFull);
   check(
-    "完整 MARG vs 简化 MARG:干净磁场等价、交变干扰下显著更优",
+    "Mahony 完整 MARG vs 简化 MARG 同权对照",
     cleanYaw.mean < 0.2 && cleanFull.mean < 0.2 &&
-      disturbFull.mean < disturbYaw.mean / 3 && disturbFull.peak < disturbYaw.peak / 5,
-    `干净：简化 ${cleanYaw.mean.toFixed(2)}° ≈ 完整 ${cleanFull.mean.toFixed(2)}°；` +
-      `交变干扰 0.5：简化 ${disturbYaw.mean.toFixed(2)}°（峰值 ${disturbYaw.peak.toFixed(1)}°）→ 完整 ${disturbFull.mean.toFixed(2)}°（峰值 ${disturbFull.peak.toFixed(1)}°）`,
+      yawStats === "0.3097/0.9310" && fullStats === "0.9819/1.7028",
+    `干净均值 简化 ${cleanYaw.mean.toFixed(4)}°、完整 ${cleanFull.mean.toFixed(4)}°，` +
+      `交变干扰 0.5 的均值/峰值（°）简化 ${yawStats}、完整 ${fullStats}`,
   );
 }
 
@@ -3557,10 +3587,11 @@ const dirty: ImuParams = { gyroBiasDps: 1, gyroNoiseDps: 0.2, gyroWalkDps: 0, gy
     return r.metrics.map((m) => `${m.id}=${m.rmse.toFixed(4)}/${m.steadyRmse.toFixed(4)}`).join(" ");
   };
   // 2026-10-31 第五轮复核基准：SolveLoop 统一调度后（对准检查顺序与界面一致）重新采样
-  const GOLDEN_A = "pure=17.1806/24.0518 comp=1.5677/1.5853 mahony=1.0486/0.7463 madg=1.3593/1.3517 kalman=1.2021/1.1128";
+  // A4：两组仅重采 Mahony，简化模式的固定参考磁场已归一化。
+  const GOLDEN_A = "pure=17.1806/24.0518 comp=1.5677/1.5853 mahony=1.6493/1.3500 madg=1.3593/1.3517 kalman=1.2021/1.1128";
   // 2026-10-31：抽帧改为「排程保留余量 + dt 为真实经过时间」后重新采样
   // （此前 200 Hz 实际跑成 166.7 Hz，且 dt 把余量重复计入，Σdt 比总时长多 10%）
-  const GOLDEN_B = "pure=2.8363/3.7988 comp=4.4326/3.1868 mahony=4.6080/3.2442 madg=4.0926/3.0673 kalman=5.0006/4.6157";
+  const GOLDEN_B = "pure=2.8363/3.7988 comp=4.4326/3.1868 mahony=3.7057/2.7844 madg=4.0926/3.0673 kalman=5.0006/4.6157";
   const snapA = snapshot(defaultExperimentConfig());
   const snapB = snapshot({ ...defaultExperimentConfig(), scenario: "violent", durationSec: 12, seed: 777, solveRateHz: 200 });
   check(

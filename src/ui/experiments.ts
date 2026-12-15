@@ -46,17 +46,19 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     name: "方向门控救场",
     tag: "抗扰",
     observe:
-      "机动线加速度污染加计观测。默认基线（种子 24301、500 Hz、水平初态、磁修正与启动 ramp 开、恢复窗关）下，" +
-      "只开/关门控：20 s 内 Mahony 全程 RMSE 约 15.2°→12.5°，开侧拒绝 8272 帧，" +
-      "但两侧峰值仍约 57.6°；这只是有限窗口改善，不保证误差归零。" +
-      "垂直于重力的污染对向量模长只有二阶影响，幅度门控可能漏过，方向门控补充拒收。",
+      "剧烈机动时，线加速度会污染加计观测。本实验用六轴 IMU（种子 24301、500 Hz、水平初态、磁修正关、启动 ramp 开、恢复窗关、Mahony Kp=1、Ki=0.05）。" +
+      "门控从关切到开，20 s 内 Mahony 全程 RMSE 约 22.5°→19.4°，开侧拒绝 8348 帧，两侧峰值仍约 47.5°。" +
+      "垂直于重力的污染对向量模长只有二阶影响，幅度门控可能漏过，方向门控补充拒收。" +
+      "若两侧都开启简化磁修正，拒收时 Mahony 也会跳过该帧磁修正，同一窗口的 RMSE 反而从 12.4° 升到 15.3°。",
     sliders: {
       "imu-lin-accel": 4,
       "imu-vibration": 0.1,
       "imu-gyro-bias": 1,
       "imu-mag-noise": 0.8,
+      "mahony-kp": 1,
+      "mahony-ki": 0.05,
     },
-    checks: { "gate-toggle": true, "telemetry-toggle": true },
+    checks: { "mag-enable": false, "gate-toggle": true, "telemetry-toggle": true },
     selects: { "scenario-select": "violent", "source-select": "mahony" },
   },
   {
@@ -120,9 +122,9 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     name: "卡尔曼 Q/R 调参",
     tag: "调参",
     observe:
-      "Q 大 = 更信加速度计（跟得快、噪声大）；R 大 = 更信陀螺仪（平滑、滞后）。" +
-      "把 R 拉到 1.0，卡尔曼几乎退化成纯积分；把 Q 拉到 2，它开始追着加计噪声抖。" +
-      "面板里的「零偏估计 |b|」是它和固定增益算法最本质的区别。",
+      "悬停微扰，陀螺零偏 1°/s，磁力计开。固定 Q 滑块 0.20°/s，R 滑块先用 0.05 g，再改为 1.00 g。" +
+      "同种子分别重置，在 1–2 s 和约 20 s 读卡尔曼玻璃盒的<b>零偏估计 |b|</b>（°/s）。" +
+      "增大观测噪声会减弱单次修正，注意区分起初更新较慢和完全停止更新。",
     sliders: { "kalman-proc": 0.2, "kalman-obs": 0.05, "imu-gyro-bias": 1, "imu-vibration": 0.3 },
     checks: { "telemetry-toggle": true, "mag-enable": true },
     selects: { "scenario-select": "hover", "source-select": "kalman" },
@@ -155,9 +157,8 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     name: "4D 立体投影",
     tag: "四元数",
     observe:
-      "q 是 S³ 上的点，从这里投影到日常三维空间：青色 q 在球内、品红 −q 在球外。" +
-      "先重置，连按两次「右乘 i」：3D 姿态复原，q 却由 +1 变为 −1；" +
-      "按四次（720°）才真正回到 +1。",
+      "先点投影面板的「重置」，确认累计 0°、q=+1。只按「右乘 i」，每次等动画结束再读「累计旋转」和 q 分量。" +
+      "按两次（360°）和四次（720°）时，分别对照初始朝向和四元数的符号。",
     selects: { "quat-mode": "proj" },
     view: "quat",
     reset: false,
@@ -198,10 +199,9 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     name: "完整 MARG vs 简化",
     tag: "磁力计",
     observe:
-      "「磁修正形态」切到<b>完整 MARG</b>：用整条磁场向量做误差，参考场由测量本身构造（磁倾角自洽）。" +
-      "先把「磁干扰强度」拉到 0.5，对比偏航曲线——简化版被交变干扰牵着走，完整版几乎不受影响" +
-      "（自检实测：均值 8.5° → 1.0°）。再把干扰归零：两者在干净磁场下完全等价，" +
-      "说明完整版不是「更强」，而是「对倾角失配更宽容」。",
+      "复合机动，磁干扰强度 0.5，先用完整 MARG，再只把「磁修正形态」改为简化。" +
+      "同种子分别重置，约 16 s 时看「本轮评测」中 Mahony 的<b>姿态总误差 RMSE</b>。" +
+      "完整模式用三轴磁修正，简化模式只取机体 z 分量。单独关闭交变干扰后仍有硬铁偏移和噪声。",
     sliders: { "imu-mag-disturb": 0.5, "imu-hard-iron": 0.3, "imu-mag-noise": 1, "imu-gyro-bias": 0.5 },
     checks: { "mag-enable": true, "telemetry-toggle": true },
     selects: { "mag-mode": "full", "scenario-select": "composite", "source-select": "mahony" },
@@ -211,13 +211,10 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     name: "门控滞回的双刃",
     tag: "抗扰",
     observe:
-      "持续单向线加速度（协调转弯）会让观测被<b>连续拒绝</b>。工业库（Fusion）的做法是：" +
-      "5 秒滑动窗口里拒绝占比超 90%（且已积累 ≥ 80% 窗口）就判「可能是我自己偏了」，开 1.5 秒恢复窗放行观测。" +
-      "打开「拒绝过久自动恢复」开关等约 <b>4 秒</b>：互补滤波的姿态会被污染的观测拉走——" +
-      "这就是门控的取舍：拒绝观测保短期准确，但拒绝太久会失去纠错能力。关掉开关则是「拒绝到底」。" +
-      "（自检实测：线加速度 8 m/s²、磁力计开（默认）时，关→峰值误差 <b>5.4°</b>、开→<b>19.7°</b>，25 秒内恢复窗放了 4 次。）" +
-      "注意<b>线加速度必须够大</b>：4 m/s² 时窗口拒绝占比只有约 0.83，到不了 0.9 的判定线，" +
-      "开关打开也不会触发——这条阈值本身也是「调参要看量」的例子。",
+      "复合机动下，机动线加速度滑块为 8 m/s²，扰动随时间变化。预设已开启「拒绝过久自动恢复」。" +
+      "保持加计门控开启，只切换自动恢复，同种子分别重置运行 25 s。看互补滤波玻璃盒的<b>加计门控</b>和姿态总误差曲线。" +
+      "5 s 窗口至少积累 4 s 且拒绝占比超过 90% 时，开启自动恢复的一侧会放行约 1.5 s。" +
+      "观察恢复窗内的误差变化，放行既有机会纠偏，也可能引入污染。",
     sliders: { "imu-lin-accel": 8, "imu-vibration": 0.1, "imu-gyro-bias": 0.5, "imu-mag-noise": 0.5, "gate-deg": 20, "gate-mag": 35 },
     checks: { "gate-toggle": true, "gate-recovery": true, "telemetry-toggle": true },
     selects: { "scenario-select": "composite", "source-select": "comp" },
@@ -227,10 +224,9 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     name: "陀螺仪量程饱和",
     tag: "器件",
     observe:
-      "把「陀螺仪量程」拉到 ±150 °/s（真实器件的低档），再跑剧烈机动：" +
-      "峰值角速度超过量程的瞬间读数被<b>削平</b>，积分器拿到一串「恒定最大速率」→" +
-      "姿态大幅跑偏且<b>无法察觉</b>。切到 IMU 原始波形页签能看到那条平顶。" +
-      "工程上靠量程告警 + 抬高陀螺噪声让滤波器少信积分项。",
+      "剧烈机动，陀螺仪量程已设为每轴 ±150°/s。展开「IMU 波形」选「陀螺仪」，比较同轴的<b>实测实线和真值虚线</b>。" +
+      "只把量程改为「不截断（理想）」，用相同种子重置再跑。两轮都在约 15 s 时读「本轮评测」中纯陀螺仪积分的峰值。" +
+      "削顶丢失的角速度会积成姿态误差，单看误差曲线无法确定原因。",
     checks: { "telemetry-toggle": false },
     selects: { "imu-gyro-range": "150", "scenario-select": "violent", "source-select": "mahony" },
   },

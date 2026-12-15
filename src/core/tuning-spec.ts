@@ -4,6 +4,8 @@
  */
 import {
   canonicalizeExperimentConfig,
+  DEFAULT_FEEDBACK_SOURCE,
+  effectiveClosedLoop,
   experimentConfigProblems,
   type ExperimentConfig,
 } from "./experiment-config";
@@ -205,7 +207,8 @@ export function applyTuningValues(config: ExperimentConfig, values: TuningValues
 /** 调用方先应用参数以保留错误顺序；这里只比对配置，不判定选参/留出或日志证据。 */
 export function tuningRunConfigMatches(expected: ExperimentConfig, source: TuningSource,
   record: { seed: number; scenario: string; run: { config: ExperimentConfig } }): boolean {
-  const config = source === "simulation" ? { ...expected, seed: record.seed, scenario: record.scenario } : expected;
+  // runner 在替换工况后会再次规范化，运动学工况的闭环必为关闭。
+  const config = source === "simulation" ? canonicalizeExperimentConfig({ ...expected, seed: record.seed, scenario: record.scenario }) : expected;
   return experimentConfigProblems(record.run.config).length === 0 &&
     JSON.stringify(canonicalizeExperimentConfig(record.run.config)) === JSON.stringify(config);
 }
@@ -361,6 +364,14 @@ function tuningTaskProblems(raw: unknown): string[] {
     } else {
       if (!Array.isArray(sim.scenarios) || sim.scenarios.length === 0 || new Set(sim.scenarios).size !== sim.scenarios.length ||
           !sim.scenarios.every(id => typeof id === "string" && Object.prototype.hasOwnProperty.call(scenarios, id))) problems.push("工况必须是已知且不重复的仿真场景");
+      else if (task.baseConfig && !configProblems.length) {
+        const c = task.baseConfig, feedback = c.feedbackSource ?? DEFAULT_FEEDBACK_SOURCE;
+        // SolveLoop 根据所有融合算法的最大误差共同粗对准，其他融合算法也可能间接受待调参数影响。
+        const coupled = feedback === task.estimator || (feedback !== "truth" && feedback !== "pure" && c.autoCoarseAlign !== false);
+        if (coupled && effectiveClosedLoop(c.scenario, c.closedLoop) && sim.scenarios.some(id => effectiveClosedLoop(id, true))) {
+          problems.push("估计器闭环会让待调参数直接或经粗对准改变轨迹，无法保证基线与候选的 IMU 输入相同。请关闭闭环或改用真值反馈后重新对照。");
+        }
+      }
       if (!validSeeds(sim.searchSeeds)) problems.push("选参种子必须是 1–32 个不重复的 uint32");
       if (!validSeeds(sim.holdoutSeeds)) problems.push("留出种子必须是 1–32 个不重复的 uint32");
       if (validSeeds(sim.searchSeeds) && validSeeds(sim.holdoutSeeds) && sim.holdoutSeeds.some(seed => sim.searchSeeds.includes(seed))) {

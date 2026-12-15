@@ -58,7 +58,11 @@
 .tuning-settings textarea { resize: vertical; line-height: 1.45; }
 .tuning-settings select:disabled, .tuning-settings textarea:disabled { opacity: 0.55; }
 .tuning-profile-actions { flex-wrap: wrap; justify-content: flex-start; margin-bottom: 0; }
-#ai-connection-status, #ai-storage-status { overflow-wrap: anywhere; }
+#ai-connection-status, #ai-storage-status, #tuning-log-status { overflow-wrap: anywhere; }
+#tuning-data-error { color: var(--warn); }
+.tuning-sensitivity summary { cursor: pointer; }
+.tuning-sensitivity .tscroll { max-height: 22rem; overflow: auto; }
+.tuning-sensitivity th { position: sticky; top: 0; background: var(--bg-card); }
 .tuning-optional {
   margin-left: 5px;
   color: var(--text-faint);

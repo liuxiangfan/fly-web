@@ -20,8 +20,10 @@
  */
 import {
   DEFAULT_ESTIMATOR_TUNING,
+  DEFAULT_FEEDBACK_SOURCE,
   DEFAULT_IMU_PARAMS,
   defaultExperimentConfig,
+  effectiveClosedLoop,
   experimentConfigProblems,
   archiveRoundTripProblems,
   canonicalizeExperimentConfig,
@@ -80,6 +82,9 @@ export function archiveUiSteps(cfg: ExperimentConfig): ArchiveUiStep[] {
   // 读回比较会把它当成「档案无法恢复」——其实是这里漏写。
   select("imu-gyro-range", String(cfg.imu.gyroRangeDps ?? 0));
   select("scenario-select", cfg.scenario);
+  // 切换剧本会联动清空开关，恢复顺序必须在它之后，运动学剧本保持关闭。
+  select("source-select", cfg.feedbackSource ?? DEFAULT_FEEDBACK_SOURCE);
+  check("loop-toggle", effectiveClosedLoop(cfg.scenario, cfg.closedLoop));
   select("solve-rate", String(cfg.solveRateHz));
   // 初始姿态是档案的一部分（random 对应「随机初始偏差」开关）
   check("init-offset-toggle", cfg.initialAttitude.kind === "random");
@@ -174,6 +179,8 @@ export function predictedArchiveReadback(cfg: ExperimentConfig, specs: ControlSp
 
   c.seed = cfg.seed;
   c.scenario = select("scenario-select", cfg.scenario);
+  c.feedbackSource = select("source-select", cfg.feedbackSource ?? DEFAULT_FEEDBACK_SOURCE) as ExperimentConfig["feedbackSource"];
+  c.closedLoop = check("loop-toggle", effectiveClosedLoop(c.scenario, cfg.closedLoop));
   // solve-rate 处理器：hz = Number(value)；非有限或 <1 → 500
   const hz = Number(select("solve-rate", String(cfg.solveRateHz)));
   c.solveRateHz = Number.isFinite(hz) && hz >= 1 ? hz : 500;

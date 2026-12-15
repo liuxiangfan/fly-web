@@ -74,6 +74,10 @@ export interface EvidenceRunMetrics {
   max: number | null;
   rmse: number | null;
   steadyRmse: number | null;
+  steadyMean?: number | null;
+  steadyErrorStdDeg?: number | null;
+  steadyN?: number | null;
+  last?: number | null;
   tiltRmse: number | null;
   yawRmse: number | null;
 }

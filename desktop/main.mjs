@@ -1,13 +1,14 @@
 import { app, BrowserWindow, dialog, safeStorage, session, shell } from "electron";
 import { join } from "node:path";
-import { startDesktopHost, restrictDesktopApi, restrictPermissions, restrictWindow } from "./host.mjs";
+import { startDesktopHost, restrictDesktopApi, restrictPermissions, restrictWindow, confirmDiscardOnUnload } from "./host.mjs";
 import { createProfileStore } from "./profile-store.mjs";
+import { installStudyStore } from "./study-store.mjs";
 
 // 单实例锁先于回环服务；第二次启动只唤回已有窗口。
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  let host, window, quitting = false, exitCode = 0;
+  let host, window, studyStore, quitting = false, exitCode = 0;
   app.setAppUserModelId("org.quaternion.attitude");
   app.on("second-instance", () => {
     if (!window || window.isDestroyed() || quitting) return;
@@ -29,6 +30,7 @@ if (!app.requestSingleInstanceLock()) {
       show: false, backgroundColor: "#10151f",
       webPreferences: {
         preload: join(app.getAppPath(), "desktop/preload.cjs"),
+        additionalArguments: [`--study-origin=${host.origin}`],
         session: pageSession, sandbox: true, contextIsolation: true,
         nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
         webSecurity: true, allowRunningInsecureContent: false, webviewTag: false,
@@ -40,7 +42,11 @@ if (!app.requestSingleInstanceLock()) {
       try { await shell.openExternal(url); }
       catch { dialog.showErrorBox("无法打开链接", "请检查系统默认浏览器后重试。"); }
     });
-    window.webContents.on("will-prevent-unload", event => event.preventDefault());
+    studyStore = installStudyStore(window.webContents, host.origin, app.getPath("userData"));
+    window.on("close", event => {
+      if (studyStore.deferClose(() => { if (!window.isDestroyed()) window.close(); })) event.preventDefault();
+    });
+    confirmDiscardOnUnload(window, dialog);
     window.webContents.on("render-process-gone", () => {
       if (quitting) return;
       exitCode = 1;
@@ -60,8 +66,13 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", event => {
     event.preventDefault();
     if (quitting) return;
+    // 正常退出也走窗口关闭，让保存检查及未导出 CSV 的 beforeunload 都能取消退出。
+    if (!exitCode && window && !window.isDestroyed()) {
+      window.close();
+      return;
+    }
     quitting = true;
-    void Promise.resolve(host?.close()).then(() => startup).then(() => host?.close())
+    void Promise.all([host?.close(), studyStore?.close()]).then(() => startup).then(() => host?.close())
       .catch(() => { exitCode = 1; }).finally(() => app.exit(exitCode));
   });
   app.on("window-all-closed", () => app.quit());

@@ -149,6 +149,9 @@ export function parseArchive(raw: unknown): ArchiveParse {
   // 两条路径都收敛到**规范形**：任何合法档案只有一种表示，
   // 于是「导出 → 导入 → 再导出」逐字节稳定（含可选字段补齐与键顺序）。
   const canonical = canonicalizeExperimentConfig(config);
+  if (rawCfg.closedLoop === undefined) notes.push("档案缺少闭环开关，默认关闭");
+  if (rawCfg.feedbackSource === undefined) notes.push("档案缺少反馈源，默认选择 Mahony");
+  if (rawCfg.closedLoop === true && !canonical.closedLoop) notes.push("运动学一致剧本直接规定真值轨迹，已禁用闭环");
   return { ok: true, config: canonical, run, ...(strict ? {} : { migratedFrom: declaredVersion ?? undefined }), notes };
 }
 

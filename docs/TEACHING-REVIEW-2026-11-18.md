@@ -17,7 +17,7 @@
 - [教学功能与交互扩展实施方案](TEACHING-INTERACTION-EXPANSION-PLAN.md)；
 - [第一轮 FIX-01～FIX-17 修复记录](TEACHING-FIX-PLAN.md)；
 - [二次复核 TQ-01～TQ-09 工单](TEACHING-REVIEW-2026-11-17.md)；
-- [C/D 接线与预算决策协议](CD-WIRING-DECISION-PLAN.md)；
+- [C/D 接线与预算决策](CHANGELOG.md#2026-11-16--cd-接线-p2一次性有归因调线并接线完成)；
 - [当前项目状态](PROJECT-STATE.md)。
 
 如果当前源码、依赖、构建配置或验收标准继续变化，应重新测量并评价，不能直接把本分数、图片或报告贴给新源码。

@@ -1,15 +1,18 @@
 // SW：导航/provenance network-first；assets/fonts cache-first；其余 SWR。
 // CORE 缺项即安装失败；不自动 skipWaiting，activate 只清 quat-demo- 旧缓存。
-const CACHE = "quat-demo-v6";
+// v6 仍控制新页面时会优先返回无版本的旧目录。请求和预缓存必须同步换键。
+const CACHE = "quat-demo-v7";
 const CORE = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
   "/favicon.svg",
-  "/data/experiments.json",
-  "/data/challenges.json",
-  "/data/tour.json",
-  "/data/activities.json",
+  "/build-provenance.json",
+  /* build:assets */
+  "/data/experiments.json?v=7",
+  "/data/challenges.json?v=7",
+  "/data/tour.json?v=7",
+  "/data/activities.json?v=7",
 ];
 
 self.addEventListener("install", (event) => {

@@ -13,8 +13,10 @@ export interface SerialImuFrame {
   gyroDps: V3;
   /** m/s²，静止时 z ≈ +9.8（本装置取反号约定：读数 = 重力投影方向） */
   accelMs2: V3;
-  /** μT，机体系 */
+  /** μT，机体系；缺失磁通道时为零占位 */
   magUt: V3;
+  /** 本帧是否实际包含完整三轴磁力计读数 */
+  hasMag: boolean;
 }
 
 /** CRC-8（多项式 0x07，初值 0），与固件一致；覆盖 len 起到 CRC 前的所有字节 */
@@ -141,6 +143,7 @@ export function parseFrame(
       mounting,
     ),
     magUt: remount([lei16(buffer, 21) / 100, lei16(buffer, 23) / 100, lei16(buffer, 25) / 100], mounting),
+    hasMag: true,
   };
   return { frame, consumed: FRAME_LEN };
 }
@@ -261,7 +264,7 @@ export function parseTextLine(
     ? remount([m[0], m[1], m[2]], mounting)
     : [0, 0, 0];
   return {
-    frame: { seq: 0, tickMs, gyroDps: gv, accelMs2: av, magUt: mv },
+    frame: { seq: 0, tickMs, gyroDps: gv, accelMs2: av, magUt: mv, hasMag: m !== null },
   };
 }
 
@@ -410,6 +413,7 @@ export function parseMavlinkFrame(
     accelMs2: toNed(i16At(18) * MG_TO_MS2, i16At(20) * MG_TO_MS2, i16At(22) * MG_TO_MS2),
     gyroDps: toNed(i16At(24) * MRAD_TO_DPS, i16At(26) * MRAD_TO_DPS, i16At(28) * MRAD_TO_DPS),
     magUt: toNed(i16At(30) * MGAUSS_TO_UT, i16At(32) * MGAUSS_TO_UT, i16At(34) * MGAUSS_TO_UT),
+    hasMag: true,
   };
   return { frame, consumed: total };
 }

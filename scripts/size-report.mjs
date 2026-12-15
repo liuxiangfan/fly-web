@@ -50,6 +50,7 @@ export const chunkKind = (name) => {
   if (/^doc-demos-/.test(name)) return "lazy-doc-demos";
   if (/^tour-/.test(name)) return "lazy-tour";
   if (/^teaching-ui-/.test(name)) return "lazy-teaching-ui";
+  if (/^workspace-ui-/.test(name)) return "lazy-teaching-ui";
   if (/^comparison-ui-/.test(name)) return "lazy-comparison-ui";
   if (/^diagnostics-ui-/.test(name)) return "lazy-diagnostics-ui";
   if (/^tools-ui-/.test(name)) return "lazy-tools-ui";

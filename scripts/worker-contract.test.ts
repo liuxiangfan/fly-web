@@ -147,8 +147,8 @@ for (const [name, config] of equivalenceCases) {
     if (name.includes("golden")) {
       const snapshot = synchronous.metrics.map(m => `${m.id}=${m.rmse.toFixed(4)}/${m.steadyRmse.toFixed(4)}`).join(" ");
       const expected = name === "默认golden"
-        ? "pure=17.1806/24.0518 comp=1.5677/1.5853 mahony=1.0486/0.7463 madg=1.3593/1.3517 kalman=1.2021/1.1128"
-        : "pure=2.8363/3.7988 comp=4.4326/3.1868 mahony=4.6080/3.2442 madg=4.0926/3.0673 kalman=5.0006/4.6157";
+        ? "pure=17.1806/24.0518 comp=1.5677/1.5853 mahony=1.6493/1.3500 madg=1.3593/1.3517 kalman=1.2021/1.1128"
+        : "pure=2.8363/3.7988 comp=4.4326/3.1868 mahony=3.7057/2.7844 madg=4.0926/3.0673 kalman=5.0006/4.6157";
       assert.equal(snapshot, expected, "既有golden不可漂移");
       console.log(`  ${snapshot}`);
     }

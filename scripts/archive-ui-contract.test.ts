@@ -74,6 +74,68 @@ test("默认配置：离线判定为空，且预测读回与规范形逐字段�
   assert.deepEqual(predictedArchiveReadback(canonicalizeExperimentConfig(cfg), specs), canonicalizeExperimentConfig(cfg));
 });
 
+test("A7 闭环档案按剧本、来源、开关的顺序恢复，关环也保留所选来源", () => {
+  for (const closedLoop of [true, false]) for (const feedbackSource of ["pure", "comp", "mahony", "madg", "kalman", "truth"] as const) {
+    const cfg = { ...defaultExperimentConfig(), closedLoop, feedbackSource };
+    const archive = buildArchive(cfg, run);
+    assert.equal(archive.restore, "config-only");
+    const parsed = parseArchive(JSON.parse(JSON.stringify(archive)));
+    assert.ok(parsed.ok);
+    assert.equal(parsed.config.closedLoop, closedLoop);
+    assert.equal(parsed.config.feedbackSource, feedbackSource);
+    assert.deepEqual(archiveUiSteps(parsed.config).filter(s => ["scenario-select", "source-select", "loop-toggle"].includes(s.id)), [
+      { kind: "select", id: "scenario-select", value: cfg.scenario },
+      { kind: "select", id: "source-select", value: feedbackSource },
+      { kind: "check", id: "loop-toggle", value: closedLoop },
+    ]);
+    assert.deepEqual(archiveControlRoundTripProblems(parsed.config, specs), []);
+    assert.deepEqual(predictedArchiveReadback(parsed.config, specs), parsed.config);
+  }
+});
+
+test("A7 旧档缺字段默认关环 / Mahony，非法开关或来源按字段拒绝", () => {
+  for (const schemaVersion of [2, 3]) {
+    const archive = buildArchive(defaultExperimentConfig(), run);
+    archive.config.schemaVersion = schemaVersion;
+    delete archive.config.closedLoop;
+    delete archive.config.feedbackSource;
+    const parsed = parseArchive(archive);
+    assert.ok(parsed.ok);
+    assert.equal(parsed.config.closedLoop, false);
+    assert.equal(parsed.config.feedbackSource, "mahony");
+    assert.match(parsed.notes.join(" "), /闭环/);
+    assert.match(parsed.notes.join(" "), /Mahony/);
+  }
+  const archive = buildArchive(defaultExperimentConfig(), run);
+  for (const [key, value] of [["closedLoop", "false"], ["closedLoop", 1], ["feedbackSource", null], ["feedbackSource", "toString"], ["feedbackSource", "unknown"]] as const) {
+    const parsed = parseArchive({ ...archive, config: { ...archive.config, [key]: value } });
+    assert.ok(!parsed.ok && parsed.error.includes(key), `应拒绝 ${key}=${value}`);
+  }
+});
+
+test("A7 运动学剧本禁用闭环并提示，计划不能在切换剧本后重新勾选", () => {
+  for (const scenario of ["constantAccel", "coordinatedTurn"]) {
+    const cfg: ExperimentConfig = { ...defaultExperimentConfig(), scenario, closedLoop: true, feedbackSource: "pure" };
+    const parsed = parseArchive({ ...buildArchive(cfg, run), config: cfg });
+    assert.ok(parsed.ok);
+    assert.equal(parsed.config.closedLoop, false);
+    assert.equal(parsed.config.feedbackSource, "pure");
+    assert.match(parsed.notes.join(" "), /禁用闭环/);
+    assert.equal(buildArchive(cfg, run).config.closedLoop, false);
+    assert.equal(archiveUiSteps(cfg).find(s => s.id === "loop-toggle")?.value, false);
+    assert.equal(predictedArchiveReadback(cfg, specs).closedLoop, false);
+    assert.equal(cfg.closedLoop, true, "不可改写输入配置");
+  }
+});
+
+test("A7 预检须识别来源选项和闭环开关无法写回", () => {
+  const cfg: ExperimentConfig = { ...defaultExperimentConfig(), closedLoop: true, feedbackSource: "pure" };
+  const partial: ControlSpecs = { ...specs, "source-select": { kind: "select", options: ["mahony"] } };
+  delete partial["loop-toggle"];
+  const paths = archiveControlRoundTripProblems(cfg, partial).map(p => p.path);
+  assert.ok(paths.includes("feedbackSource") && paths.includes("closedLoop"));
+});
+
 test("越界数值必须被判出：滑块范围外、下拉枚举外、模型标签不一致", () => {
   const big = clone(defaultExperimentConfig());
   big.imu.gyroBiasDps = 999999; // 滑块上限 5
@@ -143,7 +205,7 @@ test("模型与真实写步骤一致：网格邻居值原样保留，网格外�
 test("规范形：省略可选字段的合法 v3 档案解析后与默认档案逐字节一致", () => {
   const full = JSON.parse(JSON.stringify(buildArchive(defaultExperimentConfig(), run))) as Record<string, any>;
   const minimal = JSON.parse(JSON.stringify(full));
-  for (const k of ["magTargetUts", "autoCoarseAlign", "steadyFromSec", "manualTargetDeg", "ab"]) delete minimal.config[k];
+  for (const k of ["closedLoop", "feedbackSource", "magTargetUts", "autoCoarseAlign", "steadyFromSec", "manualTargetDeg", "ab"]) delete minimal.config[k];
   minimal.config.estimators.kalman = { ...minimal.config.estimators.kalman };
   delete minimal.config.estimators.kalman.kalmanGate;
   delete minimal.config.estimators.kalman.kalmanChi2;

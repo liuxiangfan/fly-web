@@ -99,7 +99,7 @@ if (candidates.length === 0) {
   process.exit(2);
 }
 
-const shots = join(process.cwd(), "screenshots");
+const shots = process.env.SMOKE_SHOTS ?? join(process.cwd(), "screenshots");
 if (!existsSync(shots)) mkdirSync(shots);
 let failures = 0;
 let passes = 0;
@@ -473,9 +473,18 @@ try {
     chips: [...document.querySelectorAll("#imu-legend .legend-chip")].map((c) => c.textContent),
     canvasH: document.getElementById("imu-canvas").getBoundingClientRect().height,
   }));
+  const imuMaskRestored = await page.evaluate(() => {
+    const first = () => document.querySelector("#imu-legend .legend-chip");
+    first().click();
+    document.querySelector('#imu-tabs [data-tab="1"]').click();
+    document.querySelector('#imu-tabs [data-tab="0"]').click();
+    const hidden = first().classList.contains("off") && first().getAttribute("aria-pressed") === "false";
+    first().click();
+    return hidden && first().getAttribute("aria-pressed") === "true";
+  });
   check(
     "IMU 面板展开且图例 6 条有读数",
-    !imu.collapsed && imu.canvasH > 10 && imu.chips.length === 6 && imu.chips.every((t) => !t.endsWith("--")),
+    imuMaskRestored && !imu.collapsed && imu.canvasH > 10 && imu.chips.length === 6 && imu.chips.every((t) => !t.endsWith("--")),
     `${imu.chips.join(" / ")}`,
   );
 
@@ -654,8 +663,8 @@ try {
     return { ...state, taskKind: task?.task?.kind ?? null, taskTitle: task?.task?.title ?? "" };
   });
   check(
-    "预测练习：5 道题按需加载、预测前不泄露解释、进入统一任务上下文",
-    learn?.loaded === true && learn?.activityCount === 5 && learn?.canReveal === false && learn?.hasPrediction === false &&
+    "预测练习：6 道题按需加载、预测前不泄露解释、进入统一任务上下文",
+    learn?.loaded === true && learn?.activityCount === 6 && learn?.canReveal === false && learn?.hasPrediction === false &&
       learn?.taskKind === "learning" && learn?.taskTitle.includes("预测练习"),
     `loaded=${learn?.loaded} activities=${learn?.activityCount} canReveal=${learn?.canReveal} task=${learn?.taskKind}`,
   );
@@ -676,7 +685,7 @@ try {
       await sleep(100);
     }
     const host = document.getElementById("learning-panel-host");
-    const reflection = host?.querySelector("textarea");
+    const reflection = host?.querySelector('textarea[aria-label="我修正后的理解"]');
     if (reflection) reflection.value = "零偏积分近似线性，10 s 约 20°。";
     const save = [...(host?.querySelectorAll("button") ?? [])].find((b) => ["保存", "保存反思"].includes((b.textContent || "").trim()));
     save?.click();
@@ -697,7 +706,7 @@ try {
     URL.createObjectURL = realCreate;
     return {
       submitted, started, state, record,
-      reflected: !!save, exported: !!exportButton,
+      reflected: record?.attempts?.some(a => a.reflection === "零偏积分近似线性，10 s 约 20°。"), exported: !!exportButton,
       toast: [...document.querySelectorAll("#toast-layer .ov-chip")].map((n) => n.textContent || "").join("|"),
     };
   });
@@ -748,6 +757,10 @@ try {
       }
       await sleep(50);
     }
+    const back = document.getElementById("btn-doc-return");
+    const geometryReturnVisible = back?.getClientRects().length > 0 && document.body.dataset.view === "gimbal";
+    back?.click();
+    const geometryRestored = geometryReturnVisible && !overlay.hidden && document.activeElement === experimentClaim;
     const comparisonClaim = document.getElementById("claim-action-claim-gate-rescue");
     comparisonClaim?.click();
     const deadline = Date.now() + 10000;
@@ -783,6 +796,7 @@ try {
       rejectsB: sideMetric(gateReport?.b, "gateRejects"),
       gateA: gateReport?.a?.config?.estimators?.mahony?.accelGate ?? null,
       gateB: gateReport?.b?.config?.estimators?.mahony?.accelGate ?? null,
+      magOff: [gateReport?.a, gateReport?.b].every(s => s?.config?.estimators?.mahony?.magEnabled === false),
     };
     const task = window.attitudeDemo.task.state();
     const returnButton = document.getElementById("task-strip-return");
@@ -801,6 +815,7 @@ try {
       predictionTask,
       experimentTask,
       experimentNote,
+      geometryRestored,
       gateNote,
       gateLinAccel,
       cmpKind: cmpState?.kind ?? null,
@@ -816,7 +831,7 @@ try {
     "教材 claim 往返：预测/实验/对照动作执行→任务条返回→页/焦点恢复",
     claimFull?.docsOpened === true && claimFull?.predictionActivity === "drift-linear-10s" &&
       claimFull?.predictionTask === "learning" && claimFull?.experimentTask === "gimbal" &&
-      /万向节锁/.test(claimFull?.experimentNote ?? "") &&
+      claimFull?.geometryRestored === true && /万向节锁/.test(claimFull?.experimentNote ?? "") &&
       /方向门控/.test(claimFull?.gateNote ?? "") && claimFull?.gateLinAccel === "4" &&
       claimFull?.cmpKind === "accel-gate" &&
       claimFull?.taskKind === "comparison" && claimFull?.returnLabel === "返回教材" &&
@@ -831,7 +846,7 @@ try {
   check(
     "教材门控 claim：实际跑完 A/B，目标指标改善且门控确有拒绝事件",
     claimFull?.gateEffect?.state === "done" &&
-      claimFull?.gateEffect?.gateA === false && claimFull?.gateEffect?.gateB === true &&
+      claimFull?.gateEffect?.magOff === true && claimFull.gateEffect.gateA === false && claimFull.gateEffect.gateB === true &&
       claimFull?.gateEffect?.durationA === 20 && claimFull?.gateEffect?.durationB === 20 &&
       typeof claimFull?.gateEffect?.rmseA === "number" && typeof claimFull?.gateEffect?.rmseB === "number" &&
       claimFull.gateEffect.rmseA - claimFull.gateEffect.rmseB >= 2 &&
@@ -846,8 +861,12 @@ try {
   const diag = await page.evaluate(async () => {
     await window.attitudeDemo.diagnostics.open();
     window.attitudeDemo.diagnostics.setReviewCapture(true);
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    const during = window.attitudeDemo.diagnostics.state();
+    const deadline = Date.now() + 8000;
+    let during = window.attitudeDemo.diagnostics.state();
+    while (Date.now() < deadline && !((during?.reviewFrames ?? 0) > 0)) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      during = window.attitudeDemo.diagnostics.state();
+    }
     window.attitudeDemo.diagnostics.setReviewCapture(false);
     await new Promise((resolve) => setTimeout(resolve, 0));
     const after = window.attitudeDemo.diagnostics.state();
@@ -875,7 +894,8 @@ try {
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     await window.attitudeDemo.diagnostics.open();
     window.attitudeDemo.diagnostics.setReviewCapture(true);
-    await sleep(800);
+    const captureDeadline = Date.now() + 8000;
+    while (Date.now() < captureDeadline && !((window.attitudeDemo.diagnostics.state()?.reviewFrames ?? 0) > 0)) await sleep(50);
     const panel = document.querySelector(".review-panel");
     const button = (action) => panel?.querySelector(`button[data-review-action="${action}"]`);
     const toggle = button("toggle");
@@ -889,8 +909,11 @@ try {
     const cursorAfterLeave = document.getElementById("chart-cursor")?.textContent ?? "";
     const cursorVisibleAfterLeave = document.getElementById("chart-cursor")?.classList.contains("hidden") === false;
     const nextEnabled = !button("next")?.disabled && !button("prev")?.disabled;
+    const framesAtEnter = window.attitudeDemo.diagnostics.state()?.reviewFrames ?? 0;
+    const nextDeadline = Date.now() + 8000;
+    while (Date.now() < nextDeadline && (window.attitudeDemo.diagnostics.state()?.reviewFrames ?? 0) <= framesAtEnter) await sleep(50);
     button("next")?.click();
-    await sleep(40);
+    await sleep(20);
     const afterNext = panel?.textContent || "";
     const cursorAfterNext = document.getElementById("chart-cursor")?.textContent ?? "";
     button("prev")?.click();
@@ -1639,7 +1662,7 @@ try {
     rawCase.before.on && rawCase.before.rows > 150 &&
       Boolean(rawCase.text) &&
       rawCase.text.includes("gyro_x_dps") &&
-      rawCase.text.includes("accel_z_ms2") &&
+      rawCase.text.includes("accel_z_ms2") && rawCase.text.includes("truth_qw") &&
       rawDataLines > 120,
     `记录 ${rawCase.before.rows}/${rawCase.before.cap} 帧；导出 ${rawDataLines} 数据行、含 gyro_x_dps/accel_z_ms2`,
   );
@@ -1650,37 +1673,61 @@ try {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // 通过真实诊断按钮进入回看，验证 GUI 接线而不是只测 attitudeDemo API。
     document.getElementById("btn-diag-review")?.click();
-    await sleep(2600);
+    const deadline = performance.now() + 20000;
+    while (performance.now() < deadline && (api.diagnostics.state()?.reviewFrames ?? 0) < 60) await sleep(100);
     const button = (action) => document.querySelector(`.review-panel button[data-review-action="${action}"]`);
+    // 固定证据集合，避免实时新增峰值在两次点击之间改变相邻关系。仿真仍继续运行。
+    const captured = api.diagnostics.state()?.reviewFrames ?? 0;
+    api.diagnostics.setReviewCapture(false);
     button("evidence-max")?.click();
     const first = api.diagnostics.evidence();
     const firstSeq = first.frame?.seq ?? null;
     const firstT = first.frame?.t ?? null;
+    const frame = api.diagnostics.reviewOverride();
+    const read = id => document.getElementById(id)?.textContent ?? "";
+    const selectedReadings = () => ["readout-source", "readout-quat", "readout-imu", "readout-euler", "readout-true", "chart-cursor"].map(read);
+    // 切帧在下一次绘制时更新模型和主读数。
+    for (let i = 0; i < 50 && !read("clock").includes("实时"); i++) await sleep(50);
+    const frozen = selectedReadings();
+    const clock = api.state.simTime;
+    for (let i = 0; i < 50 && api.state.simTime <= clock + 0.2; i++) await sleep(50);
+    const q = first.frame?.estimate.q;
+    const pinned = !!q && frame?.seq === firstSeq && frame.runId === first.runId &&
+      frozen[0].includes(`seq ${firstSeq}`) && frozen[0].includes(firstT.toFixed(3)) &&
+      [q.w, q.x, q.y, q.z].every(v => frozen[1].includes(v.toFixed(4))) &&
+      frozen[2].includes("消费") && frozen[5].includes(`seq ${firstSeq}`) &&
+      api.state.simTime > clock && read("clock").includes("实时") &&
+      JSON.stringify(frozen) === JSON.stringify(selectedReadings());
+    // 最大值可能就在最后一个证据点。此时先核对边界提示，再向前走一步并返回。
     button("evidence-next")?.click();
     const next = api.diagnostics.evidence();
-    button("evidence-prev")?.click();
+    const atEnd = next.frame?.seq === firstSeq;
+    if (atEnd) button("evidence-prev")?.click();
+    const neighbor = api.diagnostics.evidence();
+    button(atEnd ? "evidence-next" : "evidence-prev")?.click();
     const back = api.diagnostics.evidence();
     const body = document.querySelector(".review-panel")?.textContent ?? "";
     button("exit")?.click();
-    api.diagnostics.setReviewCapture(false);
     return {
-      firstSeq, firstT,
-      nextSeq: next.frame?.seq ?? null,
+      firstSeq, firstT, pinned, captured, atEnd,
+      neighborSeq: neighbor.frame?.seq ?? null,
       backSeq: back.frame?.seq ?? null,
-      backT: back.frame?.t ?? null,
-      moved: firstSeq !== null,
+      moved: firstSeq !== null && neighbor.frame?.runId === first.runId && (atEnd
+        ? /已到最新的证据点/.test(next.note) && neighbor.frame.seq < firstSeq
+        : neighbor.frame.seq > firstSeq),
       eventsOk: first.events.every((e) => Math.abs(e.t - firstT) <= 0.25 && e.runId === first.runId),
       hasFacts: /证据事实|证据点|最大误差/.test(body),
       hasExplanation: /保守解释|不推断|观测/.test(body),
       note: first.note,
-      backSame: back.frame?.seq === firstSeq,
+      backSame: back.frame?.seq === firstSeq && back.frame.t === firstT && back.frame.runId === first.runId,
     };
   });
   check(
     "复盘导航：最大误差→前后证据点→同帧事件与保守解释",
-    evidenceNav.moved && evidenceNav.eventsOk && evidenceNav.hasFacts && evidenceNav.hasExplanation &&
-      (evidenceNav.nextSeq === null || evidenceNav.nextSeq !== evidenceNav.firstSeq || evidenceNav.backSame),
-    `首帧 seq=${evidenceNav.firstSeq} t=${evidenceNav.firstT}；下一证据=${evidenceNav.nextSeq}；返回=${evidenceNav.backSeq}；` +
+    evidenceNav.captured >= 60 && evidenceNav.moved && evidenceNav.backSame && evidenceNav.pinned &&
+      evidenceNav.eventsOk && evidenceNav.hasFacts && evidenceNav.hasExplanation,
+    `采集=${evidenceNav.captured} 帧，历史读数锁定=${evidenceNav.pinned}，首帧 seq=${evidenceNav.firstSeq} t=${evidenceNav.firstT}；` +
+      `${evidenceNav.atEnd ? "到末尾，上一证据" : "下一证据"}=${evidenceNav.neighborSeq}；返回=${evidenceNav.backSeq}；` +
       `同帧返回=${evidenceNav.backSame}；事件窗口=${evidenceNav.eventsOk}；说明=${evidenceNav.note}`,
   );
 
@@ -2565,9 +2612,25 @@ try {
     const calCase = await grabRaw();
     window.attitudeDemo.replay.stop();
     await sleep(200);
+    // ③ 100 帧、100 Hz、六轴加外部参考。姿态记录走 25 Hz，全帧导出保留第 0 帧与缺磁语义。
+    const api = window.attitudeDemo;
+    const refRows = Array.from({ length: 100 }, (_, i) => `${i / 100},0,0,0,0,0,9.80665,${i % 2 ? -1 : 1},0,0,0`);
+    api.replay.import(["# imu=raw", "t_s,gx,gy,gz,ax,ay,az,external_ref_qw,external_ref_qx,external_ref_qy,external_ref_qz", ...refRows].join(NL));
+    for (let i = 0; i < 200 && api.replay.info.idx < 100; i++) await sleep(50);
+    const logCount = api.sizes().logRows;
+    const full = await grabRaw();
+    const data = full.split(NL).filter(line => /^\d/.test(line));
+    const complete = data.length === 100 && full.includes("external_ref_qw") && data.every((line, i) => {
+      const cols = line.split(",");
+      return Number(cols[0]) === i / 100 && cols.slice(7, 10).join("") === "" && Math.abs(Number(cols[10])) === 1;
+    });
+    const imported = api.replay.import(full, "round-trip.csv");
+    const reference = api.experiment.archive().run.reference;
+    api.replay.stop();
     box.checked = false;
     box.dispatchEvent(new Event("change", { bubbles: true }));
     return {
+      logCount, complete, imported, reference,
       rawReady, calReady,
       rawMarker: rawCase.includes("# imu=raw"),
       calMarker: calCase.includes("# imu=calibrated"),
@@ -2578,8 +2641,10 @@ try {
   check(
     "全帧源导出语义：原始来源标 raw、校准来源标 calibrated（不再无条件写 raw）",
     rawMarker.rawMarker && rawMarker.calMarker && rawMarker.rawNotCal && rawMarker.calNotRaw &&
-      rawMarker.rawReady && rawMarker.calReady,
-    `原始日志回放 → # imu=raw=${rawMarker.rawMarker}（语义就绪=${rawMarker.rawReady}）；` +
+      rawMarker.rawReady && rawMarker.calReady && rawMarker.logCount === 24 && rawMarker.complete &&
+      rawMarker.imported === "ok:100 帧 / 0.99 s" && rawMarker.reference === "external",
+    `100 Hz 回放 → ${rawMarker.logCount} 行曲线、全帧完整=${rawMarker.complete}，回读 ${rawMarker.imported} / ${rawMarker.reference}。` +
+      `原始日志回放 → # imu=raw=${rawMarker.rawMarker}（语义就绪=${rawMarker.rawReady}）；` +
       `校准日志回放 → # imu=calibrated=${rawMarker.calMarker}（语义就绪=${rawMarker.calReady}）`,
   );
 
@@ -2632,16 +2697,70 @@ try {
     }
     const elapsed = (performance.now() - t0) / 1000;
     const loopDisabled = document.getElementById("loop-toggle").disabled;
+    // 初速 8 m/s：前 0.2 s 已有约 1.6 m 北向位移，零初速错误会令轨迹几乎不动。
+    const api = window.attitudeDemo;
+    const pause = document.getElementById("btn-pause");
+    if (pause.textContent === "暂停") pause.click();
+    const saved = api.experiment.archive();
+    const ideal = structuredClone(saved);
+    for (const key of Object.keys(ideal.config.imu)) ideal.config.imu[key] = 0;
+    ideal.config.initialAttitude = { kind: "level" };
+    // 前面的档案往返使用了拟合校准。理想 IMU 的读数不应再次被修正。
+    ideal.config.accelCalibrationApplied = false;
+    ideal.config.magCalibrationApplied = false;
+    ideal.config.solveRateHz = 500;
+    ideal.config.autoCoarseAlign = false;
+    ideal.config.feedbackSource = "pure";
+    const sample = async (scenario, steps) => {
+      ideal.config.scenario = scenario;
+      if (!api.experiment.importArchive(ideal).ok) return null;
+      api.experiment.stepSimBy(steps);
+      const deadline = performance.now() + 4000;
+      while (performance.now() < deadline) {
+        const cells = [...document.querySelectorAll("#ins-readout > div")].map(c => c.textContent.trim());
+        const expected = Math.hypot(...api.world.posNed.slice(0, 2));
+        if (cells[4] === "真值" && Math.abs(parseFloat(cells[5]) - expected) < 0.06) {
+          return { truth: parseFloat(cells[5]), distance: parseFloat(cells[9]), error: parseFloat(cells[11]) };
+        }
+        await sleep(50);
+      }
+      return null;
+    };
+    const turn = await sample("coordinatedTurn", 100);
+    const accel = await sample("constantAccel", 2000);
+    // 50 Hz 的两次解算间开启位置积分：1.018 → 1.020 s 仅走 0.016 m。
+    ideal.config.solveRateHz = 50;
+    ideal.config.scenario = "coordinatedTurn";
+    const insToggle = document.getElementById("ins-toggle");
+    let resumed = null;
+    if (api.experiment.importArchive(ideal).ok) {
+      if (insToggle.checked) insToggle.click();
+      api.experiment.stepSimBy(509);
+      insToggle.click();
+      api.experiment.stepSimBy(1);
+      for (let i = 0; i < 80; i++) {
+        const cells = document.querySelectorAll("#ins-readout > div");
+        if (parseFloat(cells[5]?.textContent) === 0.016) {
+          resumed = parseFloat(cells[9].textContent);
+          break;
+        }
+        await sleep(50);
+      }
+    }
+    const restored = api.experiment.importArchive(saved).ok;
+    if (pause.textContent === "继续") pause.click();
     sel.value = "hover";
     sel.dispatchEvent(new Event("change"));
     await sleep(80);
     const loopEnabledAfter = !document.getElementById("loop-toggle").disabled;
-    return { dist, elapsed, scenario: "coordinatedTurn", loopDisabled, loopEnabledAfter };
+    return { dist, elapsed, turn, accel, resumed, restored, loopDisabled, loopEnabledAfter };
   });
   check(
     "运动学一致剧本：协调转弯产生真实平动轨迹；闭环开关被禁用并恢复",
-    kinematic.dist > 1 && kinematic.loopDisabled && kinematic.loopEnabledAfter,
-    `真值位置 ${kinematic.dist.toFixed(2)} m（等 ${kinematic.elapsed.toFixed(1)} s）；kinematic 下闭环禁用=${kinematic.loopDisabled}、切回悬停后恢复=${kinematic.loopEnabledAfter}`,
+    kinematic.dist > 1 && kinematic.loopDisabled && kinematic.loopEnabledAfter && kinematic.restored &&
+      kinematic.turn?.distance > 1.4 && kinematic.turn.distance < 1.8 && kinematic.resumed === 0.016 &&
+      kinematic.accel?.distance === 12 && kinematic.accel.truth === 12 && kinematic.accel.error === 0,
+    `转弯 ${JSON.stringify(kinematic.turn)} 恒加速 ${JSON.stringify(kinematic.accel)} 重开首步 ${kinematic.resumed} m；真值位置 ${kinematic.dist.toFixed(2)} m（等 ${kinematic.elapsed.toFixed(1)} s）；闭环禁用=${kinematic.loopDisabled}、切回悬停后恢复=${kinematic.loopEnabledAfter}`,
   );
 
   // 外部真值回放：truth_q* 日志应启用「真实姿态」来源，误差基准切到外部真值；
@@ -2696,13 +2815,17 @@ try {
     const mean = parseFloat(cells[2]);
     const playing = window.attitudeDemo.state.playing;
     const simTime = window.attitudeDemo.state.simTime;
+    const ins = document.getElementById("sum-ins");
+    for (let i = 0; i < 50 && !ins.textContent.includes("无位置真值"); i++) await sleep(50);
+    const noPosition = ins.textContent.includes("无位置真值") &&
+      [...document.querySelectorAll("#ins-readout .ir-name")].every(el => el.nextElementSibling.nextElementSibling.nextElementSibling.textContent === "—");
     window.attitudeDemo.replay.stop();
     await sleep(120);
-    return { disabled, chip, legend0, info, imported, mean, cells, playing, simTime };
+    return { disabled, chip, legend0, info, imported, mean, cells, playing, simTime, noPosition };
   });
   check(
     "外部真值回放：基准切到外部真值，且长间隔按子步插值（完美日志平均误差接近 0）",
-    !truthReplay.disabled && /外部真值/.test(truthReplay.chip + truthReplay.legend0) &&
+    !truthReplay.disabled && truthReplay.noPosition && /外部真值/.test(truthReplay.chip + truthReplay.legend0) &&
       /^ok:/.test(truthReplay.imported) &&
       Number.isFinite(truthReplay.mean) && truthReplay.mean < 5,
     `truth 选项 disabled=${truthReplay.disabled}；读数「${truthReplay.chip.slice(0, 60)}」；` +
@@ -3407,7 +3530,33 @@ try {
       (f) => f.raw && f.consumed && f.raw.accel.length === 3 && f.consumed.mag.length === 3,
     );
     const dtOk = uiFrames.every((f) => Number.isFinite(f.dt) && f.dt > 0);
+    // 保存实际闭环，再关闭并换来源。读回后比较每一个解算时刻，防止只恢复了控件。
+    const exp = window.attitudeDemo.experiment;
+    const saved = exp.archive();
+    set("scenario-select", "hover");
+    set("source-select", "pure");
+    set("imu-gyro-bias", 3);
+    const loop = document.getElementById("loop-toggle");
+    loop.click();
+    exp.setSeed(77123);
+    const savedSteps = STEPS + 3;
+    exp.stepSimBy(savedSteps);
+    const feedback = exp.archive();
+    const windowOk = Math.abs(feedback.config.durationSec - savedSteps / 500) < 1e-9 &&
+      Math.abs(feedback.run.elapsedSec - feedback.config.durationSec) < 1e-9;
+    loop.click();
+    set("source-select", "mahony");
+    const restored = exp.importArchive(feedback);
+    const restoredSource = document.getElementById("source-select").value;
+    const restoredLoop = loop.checked;
+    const online = await exp.traceFrames(savedSteps);
+    const offline = await exp.traceFramesRunner(Math.round(feedback.config.durationSec * 500));
+    const closed = compareTrace(online, offline.steps, offline.estimatorIds, savedSteps / 500, savedSteps);
+    const restoredSaved = exp.importArchive(saved);
     return {
+      feedbackOk: windowOk && feedback.config.closedLoop && feedback.config.feedbackSource === "pure" && restored.ok &&
+        restoredSource === "pure" && restoredLoop && closed.ok && closed.maxStepDiff < 1e-3 && restoredSaved.ok,
+      closedMax: closed.maxStepDiff,
       uiCount: uiFrames.length,
       runnerCount: runnerFrames.length,
       comparedSteps: main.compared,
@@ -3429,7 +3578,7 @@ try {
   }, traceContractSource);
   check(
     "界面与 runner **逐帧**一致：帧数/五算法/有限单位四元数/严格时序 + 11 种畸形输入必须失败",
-    frameParity.ok === true &&
+    frameParity.ok === true && frameParity.feedbackOk === true &&
       frameParity.uiCount > 1500 &&
       frameParity.comparedSteps === frameParity.uiCount &&
       frameParity.runnerCount === frameParity.uiCount &&
@@ -3439,7 +3588,7 @@ try {
       frameParity.alignConsistent === true &&
       frameParity.rawConsumedOk === true &&
       frameParity.dtOk === true,
-    `逐帧比较 ${frameParity.comparedSteps} 步（界面 ${frameParity.uiCount} / runner ${frameParity.runnerCount}，` +
+    `闭环恢复=${frameParity.feedbackOk} 最大差=${frameParity.closedMax}°。逐帧比较 ${frameParity.comparedSteps} 步（界面 ${frameParity.uiCount} / runner ${frameParity.runnerCount}，` +
       `算法 ${frameParity.runnerIds?.join("/")}）；最大单步姿态差 ${frameParity.maxStepDiff.toExponential(2)}°` +
       `（第 ${frameParity.worstAt} 步）、最大时间差 ${frameParity.maxTimeDiff.toExponential(1)} s；末帧 t=${frameParity.lastT.toFixed(4)}；` +
       `畸形输入全部判失败=${frameParity.negativesAllFail}（${JSON.stringify(frameParity.negatives)}）；` +
@@ -4819,19 +4968,43 @@ try {
     if (chSec?.classList.contains("collapsed")) chSec.querySelector(".panel-toggle").click();
     await sleep(200);
     out.challengeItems = document.querySelectorAll("#challenge-list .ch-item").length;
-    document.querySelector('#challenge-list button[data-act="start"][data-ch="vibration-tune"]').click();
-    await sleep(300);
+    const pause = document.getElementById("btn-pause");
+    const running = window.attitudeDemo.state.playing;
+    if (running) pause.click();
+    const exp = window.attitudeDemo.experiment;
+    exp.setSeed(24301);
+    const act = (action, id = "vibration-tune") => {
+      document.querySelector(`#challenge-list button[data-act="${action}"][data-ch="${id}"]`).click();
+      return document.getElementById("toast-layer").lastElementChild?.textContent ?? "";
+    };
+    const slider = (id, v) => {
+      const el = document.getElementById(id);
+      el.value = String(v);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    out.noStart = act("settle");
+    act("start");
+    out.wrongTask = act("settle", "bias-tune");
+    document.getElementById("btn-reset").click();
+    out.wrongRun = act("settle");
+    act("start");
+    slider("imu-gyro-bias", 0);
+    out.changedConditions = act("settle");
+    act("start");
     out.challengeLoaded = {
       beta: document.getElementById("madg-beta").value,
       scenario: document.getElementById("scenario-select").value,
       source: document.getElementById("source-select").value,
     };
-    // 等「已装载」那条 toast 自然消失（2.4s）再结算，否则读到的还是它的文案
-    await sleep(2600);
-    document.querySelector('#challenge-list button[data-act="settle"][data-ch="vibration-tune"]').click();
-    await sleep(250);
-    // 「样本不够」是 toast 提示（不是面板里的 note），所以读 toast 层
-    out.settleTooEarly = document.getElementById("toast-layer")?.innerText ?? "";
+    slider("madg-beta", 0.4);
+    exp.stepSimBy(7480);
+    out.settleTooEarly = act("settle");
+    out.nonePassed = document.getElementById("sum-challenge").textContent;
+    exp.stepSimBy(20);
+    act("settle");
+    out.settled = document.getElementById("challenge-note").textContent;
+    out.passed = document.getElementById("sum-challenge").textContent;
+    if (running) pause.click();
 
     return out;
   });
@@ -4986,7 +5159,7 @@ try {
     extras.insCanvas.paintedPixels > 200 &&
       extras.insCanvas.w > 100 &&
       extras.insReadoutRows === 5 &&
-      /漂移/.test(extras.insSummary),
+      /最大误差/.test(extras.insSummary),
     `画布 ${extras.insCanvas.w}px 宽、${extras.insCanvas.paintedPixels} 个非背景像素；读数 ${extras.insReadoutRows} 行；摘要「${extras.insSummary}」`,
   );
   check(
@@ -4995,9 +5168,11 @@ try {
       extras.challengeLoaded.beta === "0.1" &&
       extras.challengeLoaded.scenario === "hover" &&
       extras.challengeLoaded.source === "madg" &&
-      extras.settleTooEarly.includes("样本不够"),
+      /未开始/.test(extras.noStart) && /不是当前题/.test(extras.wrongTask) && /已重置/.test(extras.wrongRun) &&
+      /固定工况已改变/.test(extras.changedConditions) && extras.settleTooEarly.includes("样本不够（374 / 375）") &&
+      extras.nonePassed.startsWith("0 / 3") && extras.passed.startsWith("1 / 3") && extras.settled.includes("通过"),
     `${extras.challengeItems} 题；装载后 β=${extras.challengeLoaded.beta} / 剧本=${extras.challengeLoaded.scenario} / 来源=${extras.challengeLoaded.source}；` +
-      `样本不足时结算提示「${extras.settleTooEarly.trim().slice(0, 16)}…」`,
+      `拒绝=${[extras.noStart, extras.wrongTask, extras.wrongRun, extras.changedConditions, extras.settleTooEarly].join(" / ")}；375 样本=${extras.passed}`,
   );
   const copyState = formulaCopy.after.state;
   const copyPayloadCorrect = copyState === "copied"
@@ -5153,8 +5328,8 @@ try {
     { view: "attitude", source: "comp", scenario: "pitchHold", exp: "lockAlgo" },
     { view: "quat", source: "comp", scenario: "hover", exp: "slerp", quatMode: "interp", pair: "combo" },
     { view: "quat", source: "comp", scenario: "hover", exp: "proj", quatMode: "proj" },
-    { view: "quat", source: "comp", scenario: "hover", exp: "proj", quatMode: "proj", panel: "ins" },
-    { view: "quat", source: "comp", scenario: "hover", exp: "proj", quatMode: "proj", panel: "challenge" },
+    { view: "attitude", source: "comp", scenario: "hover", exp: "proj", quatMode: "proj", panel: "ins" },
+    { view: "attitude", source: "comp", scenario: "hover", exp: "proj", quatMode: "proj", panel: "challenge" },
   ];
   const readTourDom = () => page.evaluate(() => ({
     counter: document.getElementById("tour-counter").textContent,
@@ -5173,14 +5348,15 @@ try {
     quatMode: document.getElementById("quat-mode").value,
     pair: document.getElementById("quat-pair-select").value,
     panels: Object.fromEntries([...document.querySelectorAll("#panel .panel-section")].map((sec) =>
-      [sec.dataset.section, !sec.classList.contains("collapsed") &&
+      [sec.dataset.section, sec.getClientRects().length > 0 && !sec.classList.contains("collapsed") &&
         sec.querySelector(".panel-toggle")?.getAttribute("aria-expanded") === "true"])),
-    cardVisible: !document.getElementById("tour-card").classList.contains("hidden"),
+    cardVisible: document.getElementById("tour-card").getClientRects().length > 0,
     introHidden: document.getElementById("tour-intro").classList.contains("hidden"),
     startRowHidden: document.getElementById("tour-start-row").classList.contains("hidden"),
     next: document.getElementById("tour-next").textContent,
     prevDisabled: document.getElementById("tour-prev").disabled,
     controller: window.attitudeDemo?.tour?.info,
+    task: window.attitudeDemo.task.state()?.task,
     visibilityState: document.visibilityState,
   }));
   // 页面状态使用3秒预算，命令传输采用既有STATE_MS，并分别记录。
@@ -5215,6 +5391,7 @@ try {
     const match = /^第 (\d+) \/ 13 步 · 约 \d+ s$/.exec(s.counter);
     const target = tourTargets[k];
     return Number(match?.[1]) === k + 1 && s.title.trim().length > 0 && s.body > 80 &&
+      s.task?.kind === "tour" && s.task.title === `引导课程：${s.title}` &&
       s.cardVisible && s.introHidden && s.startRowHidden && s.imuMode === "sim" && !s.scenarioDisabled &&
       s.activeView === target.view && s.next === (k === 12 ? "完成" : "下一步") && s.prevDisabled === (k === 0) &&
       Object.entries(target).every(([key, value]) => key === "panel" ? s.panels[value] === true : s[key] === value);
@@ -6459,9 +6636,12 @@ try {
     await mobilePage.evaluate(() => document.querySelector('.module-link[data-doc="glossary"]')?.click());
     await new Promise((r) => setTimeout(r, 300));
     const afterPick = await probe();
-    await mobilePage.evaluate(() => document.getElementById("btn-docs").click());
+    await mobilePage.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 });
+    await mobilePage.waitForFunction(() => matchMedia("(min-width: 861px)").matches && document.getElementById("toc-disclosure").open);
+    const desktop = await probe();
+    await mobilePage.evaluate(() => document.getElementById("btn-docs-close").click());
     await mobilePage.setViewport(saved);
-    return { collapsed, expanded, afterPick };
+    return { collapsed, expanded, afterPick, desktop };
   })();
   check(
     "SW-11 窄屏（390）：文档目录默认收起、首屏即见正文、可键盘展开；选中模块后自动收起",
@@ -6473,7 +6653,8 @@ try {
       narrowDocs.expanded.listH <= narrowDocs.expanded.viewportH * 0.5 &&
       narrowDocs.afterPick.open === false &&
       narrowDocs.afterPick.current === narrowDocs.afterPick.activeLabel &&
-      narrowDocs.afterPick.articleTop < narrowDocs.afterPick.viewportH,
+      narrowDocs.afterPick.articleTop < narrowDocs.afterPick.viewportH &&
+      narrowDocs.desktop.open && narrowDocs.desktop.listRendered,
     `收起时：目录 open=${narrowDocs.collapsed.open}、目录条目已渲染=${narrowDocs.collapsed.listRendered}、` +
       `正文 top=${narrowDocs.collapsed.articleTop}/${narrowDocs.collapsed.viewportH} px、` +
       `当前模块「${narrowDocs.collapsed.current}」= 高亮项「${narrowDocs.collapsed.activeLabel}」、导航高 ${narrowDocs.collapsed.navH} px；` +
@@ -6763,27 +6944,48 @@ try {
   );
   await page.evaluate(() => document.getElementById("panel-collapse-all").click());
 
-  // ---------- SW-12：首次联网预热后，报告与导出分片可离线使用 ----------
+  // ---------- SW-12 / SW-13：独立源先以 v6 控制新页面，确认升级后再断网 ----------
   const swConsoleBaseline = errors.length;
-  await withIndependentPage(async (offlinePage) => {
-    attachSharedListeners(offlinePage);
-    await gotoSafe(offlinePage);
-    await offlinePage.waitForFunction(() => document.getElementById("fps")?.textContent !== "-- fps", { timeout: BOOT_MS });
-    await offlinePage.waitForFunction(async () => {
-      const keys = [];
-      for (const name of await caches.keys()) {
-        keys.push(...(await (await caches.open(name)).keys()).map((r) => r.url));
-      }
-      return keys.some((u) => /diagnostics-ui-.*\.js$/.test(u)) && keys.some((u) => /tools-ui-.*\.js$/.test(u));
-    }, { timeout: STATE_MS });
+  const currentCache = "quat-demo-v7";
+  const legacyCache = "quat-demo-v6";
+  let stage = "v6";
+  const catalogPaths = ["experiments", "challenges", "tour", "activities"].map((name) => `/data/${name}.json`);
+  const catalogCounts = catalogPaths.map((path) => JSON.parse(readFileSync(join(root, "dist", path), "utf8")).length);
+  const readCatalogCounts = async (pg) => {
+    await pg.evaluate(async () => {
+      await window.attitudeDemo.catalogReady();
+      await window.attitudeDemo.learning.open();
+      window.attitudeDemo.tour.start();
+    });
+    await pg.waitForFunction(() => window.attitudeDemo.tour.info.active, { timeout: STATE_MS });
+    return pg.evaluate(() => {
+      const counts = [document.querySelectorAll("#experiment-list button").length,
+        document.querySelectorAll("#challenge-list .ch-item").length,
+        window.attitudeDemo.tour.info.total, window.attitudeDemo.learning.state()?.activityCount];
+      window.attitudeDemo.tour.exit();
+      return counts;
+    });
+  };
+  const catalogsMatch = (counts) => catalogCounts.every((n, i) => n > 0 && n === counts[i]);
+  const verifyOffline = async (offlinePage) => {
+    await offlinePage.waitForFunction(async (cache) => {
+      const keys = (await (await caches.open(cache)).keys()).map((r) => new URL(r.url).pathname);
+      return ["workspace-ui", "teaching-ui", "diagnostics-ui", "tools-ui"].every((name) =>
+        keys.some((path) => path.startsWith(`/assets/${name}-`) && path.endsWith(".js")));
+    }, { timeout: STATE_MS }, currentCache);
+    // CDP 的页面离线开关不一定作用于 worker 进程，服务端也必须停止向它供给资源。
+    stage = "offline";
     await offlinePage.setOfflineMode(true);
     try {
-      await offlinePage.reload({ waitUntil: "domcontentloaded", timeout: BOOT_MS });
+      const shell = await offlinePage.reload({ waitUntil: "domcontentloaded", timeout: BOOT_MS });
       await offlinePage.waitForFunction(() => document.getElementById("fps")?.textContent !== "-- fps", { timeout: BOOT_MS });
-      await offlinePage.evaluate(() => {
-        const section = document.getElementById("sec-diagnostics");
-        if (section?.classList.contains("collapsed")) section.querySelector(".panel-toggle")?.click();
-      });
+      for (const [mode, section] of [["learn", "tour"], ["experiment", "experiments"], ["analyze", "diagnostics"]]) {
+        await offlinePage.click(`.workspace-tab[data-workspace="${mode}"]`);
+        await offlinePage.waitForFunction((mode, section) =>
+          document.body.dataset.workspace === mode && document.querySelector(`.workspace-tab[data-workspace="${mode}"]`)?.getAttribute("aria-pressed") === "true" &&
+          document.querySelector(`#sec-${section}:not([hidden]):not(.collapsed)`), { timeout: STATE_MS }, mode, section);
+      }
+      const counts = await readCatalogCounts(offlinePage);
       await offlinePage.waitForFunction(() => (document.getElementById("btn-diag-report")?.getBoundingClientRect().width ?? 0) > 0, { timeout: STATE_MS });
       await offlinePage.click("#btn-diag-report");
       await offlinePage.waitForFunction(() => /本机生成的只读快照/.test(document.getElementById("diag-report-host")?.textContent ?? ""), { timeout: STATE_MS });
@@ -6793,30 +6995,29 @@ try {
         online: navigator.onLine,
         report: /本机生成的只读快照/.test(document.getElementById("diag-report-host")?.textContent ?? ""),
         exportOpen: document.getElementById("export-dialog")?.open === true,
-        cached: (performance.getEntriesByType("navigation").length > 0),
       }));
-      check("离线预热：报告与导出懒模块可真实打开", !offline.online && offline.report && offline.exportOpen && offline.cached, JSON.stringify(offline));
+      return { ok: !offline.online && offline.report && offline.exportOpen && shell?.fromServiceWorker() && catalogsMatch(counts),
+        detail: `${JSON.stringify(offline)}；SW 壳=${shell?.fromServiceWorker()}；学习→实验→分析，四目录 ${counts} / ${catalogCounts}` };
     } finally {
+      stage = "v7";
       await offlinePage.setOfflineMode(false);
     }
-  });
+  };
 
-  // ---------- SW-13：真实更新协议与构建身份（不伪造导航或 controller） ----------
+  // 只给旧 worker 还原 v6 的缓存名和无版本键。更新时必须使用 dist 实际发布的 worker。
   const { createServer } = await import("node:http");
-  const swSource = readFileSync(join(root, "public/sw.js"), "utf8");
-  const currentCache = swSource.match(/const CACHE = "(quat-demo-[^"]+)";/)?.[1];
-  if (!currentCache) throw new Error("找不到当前 SW 缓存名");
-  const nextCache = `${currentCache}-next`;
-  const nextSw = swSource.replace(JSON.stringify(currentCache), JSON.stringify(nextCache));
-  let serveNextSw = false;
+  const legacySw = readFileSync(join(root, "public/sw.js"), "utf8").replace(currentCache, legacyCache).replaceAll(".json?v=7", ".json");
   const updateServer = createServer((req, res) => {
+    if (stage === "offline") { req.socket.destroy(); return; }
     try {
       const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
       const relative = pathname === "/" ? "index.html" : pathname.slice(1);
       if (!relative || relative.includes("..")) { res.writeHead(400).end(); return; }
-      const body = pathname === "/sw.js" && serveNextSw
-        ? nextSw
-        : readFileSync(join(root, "dist", relative));
+      let body;
+      if (pathname === "/sw.js" && stage !== "v7") body = legacySw;
+      else if (stage === "v6" && relative === "index.html") body = '<link rel="icon" href="data:,">';
+      else if (stage === "v6" && catalogPaths.includes(pathname)) body = "[]";
+      else body = readFileSync(join(root, "dist", relative));
       const type = relative.endsWith(".js") ? "application/javascript"
         : relative.endsWith(".html") ? "text/html"
           : relative.endsWith(".css") ? "text/css"
@@ -6830,17 +7031,46 @@ try {
   if (!updateAddress || typeof updateAddress === "string") throw new Error("SW 更新测试服务器未监听");
   const updateUrl = `http://127.0.0.1:${updateAddress.port}/`;
   try {
-    await withIndependentPage(async (updatePage) => {
+    // 干净源只允许一次联网导航。禁用 HTTP 缓存，不能让升级时的联网刷新补齐资源。
+    stage = "v7";
+    const firstVisit = await withIndependentPage(async (pg) => {
+      attachSharedListeners(pg);
+      await pg.setCacheEnabled(false);
+      await pg.goto(updateUrl, { waitUntil: "load", timeout: BOOT_MS });
+      await pg.waitForFunction(() => Boolean(navigator.serviceWorker.controller), { timeout: STATE_MS });
+      return verifyOffline(pg);
+    });
+    stage = "v6";
+    const legacyContext = await browser.createBrowserContext();
+    try {
+      const updatePage = await legacyContext.newPage();
       attachSharedListeners(updatePage);
       let documentResponses = 0;
       updatePage.on("response", (response) => {
         if (response.request().resourceType() === "document") documentResponses++;
       });
       await gotoSafe(updatePage, updateUrl);
+      await updatePage.evaluate(async () => { await navigator.serviceWorker.register("/sw.js"); });
+      await updatePage.waitForFunction(() => Boolean(navigator.serviceWorker.controller), { timeout: STATE_MS });
+      const seeded = await updatePage.evaluate(async (cache, paths) => {
+        if (!await caches.has(cache)) return false;
+        const legacy = await caches.open(cache);
+        for (const path of paths) if (await (await legacy.match(path))?.text() !== "[]") return false;
+        return true;
+      }, legacyCache, catalogPaths);
+      // v6 的 SWR 首次会回旧值；如果任一入口漏带版本，此时读到的就是空目录。
+      stage = "new-page";
+      const controlled = (await updatePage.reload({ waitUntil: "load", timeout: BOOT_MS }))?.fromServiceWorker();
       await updatePage.waitForFunction(() => document.getElementById("fps")?.textContent !== "-- fps", { timeout: BOOT_MS });
-      serveNextSw = true;
+      const counts = await readCatalogCounts(updatePage);
+      stage = "v7";
       await updatePage.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.update());
       await updatePage.waitForFunction(() => !document.getElementById("sw-banner")?.hidden, { timeout: STATE_MS });
+      const precached = await updatePage.evaluate(async (cache, paths) => {
+        if (!await caches.has(cache)) return false;
+        const keys = (await (await caches.open(cache)).keys()).map((req) => req.url);
+        return paths.every((path) => keys.includes(`${location.origin}${path}?v=7`));
+      }, currentCache, catalogPaths);
       const visualDir = process.env.SW_VISUAL_DIR ?? (process.platform === "win32" ? "D:/test-artifacts/quaternion-attitude/visual/stage5-sw" : shots);
       mkdirSync(visualDir, { recursive: true });
       await updatePage.screenshot({ path: join(visualDir, "update-banner.png") });
@@ -6848,15 +7078,23 @@ try {
       const reload = updatePage.waitForNavigation({ waitUntil: "domcontentloaded", timeout: STATE_MS });
       await updatePage.click("#sw-update");
       await reload;
-      await updatePage.waitForFunction(() => Boolean(navigator.serviceWorker.controller), { timeout: STATE_MS });
-      const updated = await updatePage.evaluate(async (cache) => ({
-        cache: (await caches.keys()).includes(cache),
-        buildId: window.attitudeDemo?.build?.()?.buildId ?? null,
+      await updatePage.waitForFunction(() => navigator.serviceWorker.controller && window.attitudeDemo?.build?.()?.buildId, { timeout: STATE_MS });
+      const updated = await updatePage.evaluate(async (cache, legacy) => ({
+        cache: await caches.has(cache) && !await caches.has(legacy),
+        buildId: window.attitudeDemo.build().buildId,
         servedBuildId: await fetch("build-provenance.json", { cache: "no-store" }).then((r) => r.json()).then((p) => p.buildId),
-      }), nextCache);
-      check("SW 更新横幅：用户确认后仅刷新一次且新 worker 接管", documentResponses === beforeClickDocuments + 1 && updated.cache && errors.length === swConsoleBaseline, `文档请求 ${beforeClickDocuments}→${documentResponses}；next cache=${updated.cache}；新增控制台错误 ${errors.length - swConsoleBaseline}`);
+      }), currentCache, legacyCache);
+      const afterClickDocuments = documentResponses;
+      const upgrade = await verifyOffline(updatePage);
+      check("离线预热：报告与导出懒模块可真实打开", firstVisit.ok && upgrade.ok,
+        `首次联网后断网 ${firstVisit.detail}；升级后断网 ${upgrade.detail}`);
+      check("SW 更新横幅：用户确认后仅刷新一次且新 worker 接管",
+        seeded && controlled && catalogsMatch(counts) && precached && afterClickDocuments === beforeClickDocuments + 1 && updated.cache && errors.length === swConsoleBaseline,
+        `v6 旧键=${seeded}，受控导航=${controlled}，升级前四目录 ${counts} / ${catalogCounts}，v7 预缓存=${precached}，接管=${updated.cache}，文档请求 ${beforeClickDocuments}→${afterClickDocuments}，新增控制台错误 ${errors.length - swConsoleBaseline}`);
       check("SW 更新后 HTTP 溯源与页面自报 buildId 等于本地 dist", updated.buildId === identity.localBuildId && updated.servedBuildId === identity.localBuildId, `HTTP ${updated.servedBuildId} / 页面 ${updated.buildId} / 本地 ${identity.localBuildId}`);
-    });
+    } finally {
+      await legacyContext.close();
+    }
   } finally {
     await new Promise((resolveClose) => updateServer.close(resolveClose));
   }

@@ -5,7 +5,9 @@ import { defaultExperimentConfig, parseMagCalibration, parseAccelCalibration, va
 import { copyCalibration } from "../src/core/calibration-validation";
 import { calibrateAccel, synthesizeAccelSamples, type AccelCalibration } from "../src/core/accelcal";
 import { applyMagCalibration, calibrateMag, calibrateMagFull, calibrateMagWithValidation } from "../src/core/magcal";
-import { DEG, type V3 } from "../src/core/quat";
+import { DEG, qAngleBetween, qFromEuler, qId, type V3 } from "../src/core/quat";
+import { hasPhysicalReference, referenceKindOf, sourceLabelOf, type DataSourceState } from "../src/core/data-source";
+import { createExportDialog, type ExportDialogDeps } from "../src/ui/export-dialog";
 import { IMU_EXPORT_COLUMNS, serializeAttitudeCsv, serializeRawImuCsv, type LogRow } from "../src/core/csv-export";
 import { parseImuCsv } from "../src/core/replay";
 
@@ -470,6 +472,342 @@ test("全帧 CSV：十列、六位小数/BOM/末尾换行与回放校准语义�
     assert.deepEqual(parsed.frames[0].accelMs2, rows[0].accel);
     assert.deepEqual(parsed.frames[0].magUt, rows[0].mag);
   }
+});
+
+// A3：100 Hz 确定性快照，奇数帧用 −q 存同一姿态。估计器的 q 故意与参考不同。
+const csvIds = ["pure", "comp", "mahony", "madg", "kalman"];
+const csvRows = Array.from({ length: 100 }, (_, i): LogRow => {
+  const t = i / 100, q = qFromEuler(0.2, -0.3, 4 * t);
+  return {
+    t, euler: [[0.2 * DEG, -0.3 * DEG, 4 * t * DEG], ...csvIds.map(() => [0, 0, 0])],
+    err: csvIds.map(() => qAngleBetween(q, qId()) * DEG), quats: csvIds.map(qId),
+    qTrue: i % 2 ? { w: -q.w, x: -q.x, y: -q.y, z: -q.z } : q,
+    imu: { gyro: [t, -0.2, 0.3], accel: [1, 2, 9.81], mag: [30, i, 50] },
+    imuConsumed: { gyro: [t, -0.2, 0.3], accel: [0, 1, 9.8], mag: [25, i, 49] },
+    consumedSolveT: t, sourceCalibrated: false,
+  };
+});
+
+for (const [kind, label] of [["groundTruth", "truth"], ["external", "external_ref"]] as const) {
+  test(`A3 ${label}_q*：100 帧 100 Hz 时间、九轴和 q/−q 往返`, () => {
+    const csv = serializeAttitudeCsv(csvRows, csvIds, kind, true, true, false, ["# imu=raw"]);
+    const parsed = parseImuCsv(csv);
+    assert.equal(parsed.error, undefined);
+    assert.equal(parsed.frames.length, 100);
+    assert.equal(parsed.imuCalibrated, false);
+    assert.equal(parsed.hasTruth, true, `${label}_q* 回读 ${parsed.frames.length} 帧却丢失参考`);
+    for (const axis of "wxyz") assert.equal(parsed.mapping[`${label}_q${axis}`], `truth.${axis}`);
+    assert.ok(parsed.notes.some(note => note.includes(`${label}_q*`)));
+    let peak = 0;
+    parsed.frames.forEach((frame, i) => {
+      assert.ok(Math.abs(frame.tMs - i * 10) < 1e-9);
+      assert.ok(frame.hasMag && frame.qTrue);
+      const imu = csvRows[i].imu!;
+      frame.gyroDps.forEach((dps, axis) => assert.ok(Math.abs(dps - imu.gyro[axis] * DEG) <= 5e-7));
+      assert.deepEqual(frame.accelMs2, imu.accel);
+      assert.deepEqual(frame.magUt, imu.mag);
+      const delta = qAngleBetween(frame.qTrue, qFromEuler(0.2, -0.3, 4 * i / 100)) * DEG;
+      assert.ok(delta <= 0.001, `第 ${i} 帧角差 ${delta}°`);
+      peak = Math.max(peak, delta);
+    });
+    console.log(`  ${label}_q* 0–990 ms，最大姿态角差 ${peak.toFixed(8)}°`);
+  });
+}
+
+test("A3 全帧源 IMU 保留首帧、100 Hz 参考和逐帧缺磁标记", () => {
+  const rows = csvRows.map(({ t, imu, qTrue }, i) => ({ t, ...imu!, hasMag: i % 2 === 0, qTrue }));
+  for (const kind of ["external", "groundTruth"] as const) {
+    const csv = serializeRawImuCsv(rows, ["# imu=calibrated"], kind);
+    const parsed = parseImuCsv(csv);
+    assert.equal(parsed.frames.length, 100);
+    assert.equal(parsed.hasTruth, true);
+    assert.equal(parsed.imuCalibrated, true);
+    assert.match(csv, kind === "external" ? /external_ref_qw/ : /truth_qw/);
+    parsed.frames.forEach((f, i) => {
+      assert.ok(Math.abs(f.tMs - i * 10) < 1e-9);
+      assert.equal(f.hasMag, rows[i].hasMag);
+      assert.ok(qAngleBetween(f.qTrue!, rows[i].qTrue) * DEG <= 0.001);
+    });
+  }
+  assertNoCsvReference(serializeRawImuCsv(rows, [], "mahony"));
+  const sparse = rows.map((r, i) => i === 3 ? { ...r, qTrue: undefined } : r);
+  assertNoCsvReference(serializeRawImuCsv(sparse, [], "external"));
+  const log = csvRows.map(r => ({ ...r, imu: { ...r.imu!, hasMag: false } }));
+  assert.ok(parseImuCsv(serializeAttitudeCsv(log, csvIds, "external", true, true, false, [])).frames.every(f => !f.hasMag));
+});
+
+function assertNoCsvReference(csv: string): void {
+  const parsed = parseImuCsv(csv);
+  assert.equal(parsed.error, undefined);
+  assert.equal(parsed.frames.length, 100);
+  assert.equal(parsed.hasTruth, false);
+  assert.ok(parsed.frames.every(f => f.qTrue === undefined));
+  assert.equal(hasPhysicalReference({ kind: "replay", externalReference: parsed.hasTruth }), false);
+}
+
+test("A3 Mahony、仅欧拉角、缺列、跨组拼列或重复参考均不得标成物理真值", () => {
+  assertNoCsvReference(serializeAttitudeCsv(csvRows, csvIds, "mahony", true, true, false, []));
+  assertNoCsvReference(serializeAttitudeCsv(csvRows, csvIds, "external", false, true, false, ["# reference=external"]));
+  for (const kind of ["groundTruth", "external"] as const) {
+    const csv = serializeAttitudeCsv(csvRows, csvIds, kind, true, true, false, []);
+    const prefix = kind === "external" ? "external_ref" : "truth";
+    assertNoCsvReference(csv.replace(`${prefix}_qz`, "unused"));
+    assertNoCsvReference(csv.replace(`${prefix}_qz`, "ref_qz"));
+    assertNoCsvReference(csv.replace("pure_qw", `${prefix}_qw`));
+  }
+});
+
+test("A3 CSV 短行的 mx 即使能补成单位四元数也不能充当 qz", () => {
+  const header = "t_s,gx,gy,gz,ax,ay,az,external_ref_qw,external_ref_qx,external_ref_qy,external_ref_qz,mx,my,mz";
+  const rows = csvRows.map(({ t }) => `${t},1,2,3,0,0,9.81,1,0,0,0,30,20,40`);
+  rows[47] = "0.47,1,2,3,0,0,9.81,0.8,0,0,0.6,20,40"; // 漏了 qz，mx=0.6 左移，模长仍为 1
+  const parsed = parseImuCsv([header, ...rows].join("\n"));
+  assert.equal(parsed.error, undefined);
+  assert.equal(parsed.frames.length, 100);
+  assert.equal(parsed.hasTruth, false);
+  assert.ok(parsed.frames.every(f => f.qTrue === undefined));
+  assert.deepEqual(parsed.frames[47].gyroDps, [1, 2, 3]);
+  assert.equal(parsed.frames[47].hasMag, false);
+  assert.ok(parsed.notes.some(note => note.includes("99/100")));
+});
+
+test("A3 CSV 参考列前多一格，错位后仍是单位四元数也不得启用真值", () => {
+  const header = "t_s,gx,gy,gz,ax,ay,az,external_ref_qw,external_ref_qx,external_ref_qy,external_ref_qz";
+  const rows = csvRows.map(({ t }) => `${t},1,2,3,0,0,9.81,1,0,0,0`);
+  rows[47] = "0.47,1,2,3,0,0,9.81,0,1,0,0,0"; // qw 前多了 0，按表头取值会得到 [0,1,0,0]
+  assertNoCsvReference([header, ...rows].join("\n"));
+});
+
+test("A3 旧参考列配空磁格仍有效，截短可选磁列仍保留六轴", () => {
+  const imu = "t_s,gx,gy,gz,ax,ay,az";
+  const rows = csvRows.map(({ t }) => `${t},1,2,3,0,0,9.81`);
+  const header = `${imu},q_true_w,q_true_x,q_true_y,q_true_z,mx,my,mz`;
+  for (const suffix of [",,,", ""]) {
+    const old = parseImuCsv([header, ...rows.map(r => `${r},1,0,0,0${suffix}`)].join("\n"));
+    assert.equal(old.frames.length, 100);
+    assert.equal(old.hasTruth, true, "完整四元数后可留空或整组省略磁列");
+    assert.ok(old.frames.every(f => f.qTrue && !f.hasMag));
+  }
+  const short = parseImuCsv([`${imu},mx,my,mz`, ...rows].join("\n"));
+  assert.equal(short.frames.length, 100);
+  assert.equal(short.invalidRows, 0);
+  assert.ok(short.frames.every(f => !f.hasMag));
+});
+
+test("A3 任一帧参考为空、零模或非单位时，整段停用参考并保留有效 IMU", () => {
+  for (const kind of ["groundTruth", "external"] as const) for (const w of [NaN, 0, 1.02]) {
+    const rows = csvRows.slice();
+    rows[47] = { ...rows[47], qTrue: { ...qId(), w } };
+    const csv = serializeAttitudeCsv(rows, csvIds, kind, true, true, false, []);
+    assertNoCsvReference(csv);
+    assert.ok(parseImuCsv(csv).notes.some(note => note.includes("99/100")), `${kind} 应报告 99/100`);
+  }
+});
+
+// 通过生产弹窗的确认事件捕获下载，避免在测试里自己拼出待验证的元数据。
+const csvConfirm = new EventTarget();
+const csvImu = Object.assign(new EventTarget(), { checked: false });
+const csvCal = Object.assign(new EventTarget(), { checked: false });
+function dialogCsv(source: DataSourceState, rows: LogRow[], consumed = false) {
+  const meta = { textContent: "" }, count = { textContent: "" };
+  const controls: Record<string, unknown> = {
+    "export-dialog": { showModal() {}, close() {} }, "export-meta": meta, "export-count": count, "export-pending": { replaceChildren() {} },
+    "export-confirm": csvConfirm, "export-imu": csvImu, "export-imu-calibrated": csvCal,
+  };
+  const original = globalThis.document;
+  Object.assign(globalThis, { document: {
+    getElementById: (id: string) => controls[id] ?? new EventTarget(),
+    querySelectorAll: () => [], querySelector: () => ({ value: "quat" }),
+  } });
+  let csv = "", toast = "";
+  try {
+    const dialog = createExportDialog({
+      logRows: () => rows, logDropped: () => 100, rawRecord: () => ({ rows: [], dropped: 0, saved: false, reference: referenceKindOf(source), sourceCalibrated: false }),
+      state: () => ({ simTime: 0.99, real: source.kind !== "simulation", lastImu: null }),
+      estimatorIds: () => csvIds, comp: () => ({ alpha: 1 }), mahony: () => ({ kp: 1, ki: 0 }),
+      madg: () => ({ beta: 0.1 }), kalman: () => ({ gyroNoiseDps: 0.1, obsNoise: 0.1 }),
+      imuParams: () => defaultExperimentConfig().imu, solveState: () => ({ hz: 100 }), insState: () => ({ on: false, scale: "1" }),
+      scenarioSelect: () => ({ value: "hover", selectedOptions: [{ textContent: "悬停" }] } as unknown as HTMLSelectElement),
+      experimentConfig: () => ({ seed: 1 }), dataSourceLabel: () => sourceLabelOf(source),
+      currentReferenceKind: () => referenceKindOf(source),
+      pendingRaw: () => [], toast: text => { toast = text; }, downloadExport: text => { csv = text; },
+    });
+    dialog.open();
+    csvImu.checked = true;
+    csvCal.checked = consumed;
+    csvImu.dispatchEvent(new Event("change"));
+    csvConfirm.dispatchEvent(new Event("click"));
+    return { csv, toast, meta: meta.textContent, count: count.textContent };
+  } finally {
+    if (original) globalThis.document = original;
+    else Reflect.deleteProperty(globalThis, "document");
+  }
+}
+
+test("A3 弹窗、下载注释与参考列一致，回放不得误报串口、模拟剧本或 Mahony", () => {
+  for (const [kind, externalReference, label, note] of [
+    ["simulation", false, "truth", "ground truth"], ["replay", true, "external_ref", "external"], ["replay", false, "mahony_ref", "Mahony"],
+  ] as const) {
+    const { csv, meta } = dialogCsv({ kind, externalReference }, csvRows);
+    assert.match(meta, new RegExp(`采集 ${csvRows.length + 100}，保留 ${csvRows.length}，丢弃 100`));
+    const header = csv.split("\n").find(line => line.startsWith("t_s,"))!.split(",");
+    assert.ok(header.includes(`${label}_roll_deg`) && header.includes(`${label}_qw`));
+    assert.ok(csv.includes(`# note: reference = ${note}`), csv.match(/# note:.*/)?.[0] ?? "缺少 reference 注释");
+    if (kind === "replay") {
+      assert.doesNotMatch(csv, /real-serial|scenario=serial|scenario=hover/);
+      assert.match(meta, externalReference ? /外部参考/ : /Mahony/);
+      assert.doesNotMatch(meta, /剧本/);
+    }
+    assert.equal(parseImuCsv(csv).hasTruth, label !== "mahony_ref");
+  }
+});
+
+test("A3 源列与消费列按快照标注 raw/calibrated，拒绝混合源，未声明时保留未知语义", () => {
+  const source = { kind: "replay", externalReference: true } as const;
+  const calibrated = csvRows.map(row => ({ ...row, sourceCalibrated: true }));
+  for (const [rows, consumed, expected] of [[csvRows, false, false], [csvRows, true, true], [calibrated, false, true]] as const) {
+    const { csv, count } = dialogCsv(source, rows, consumed);
+    const parsed = parseImuCsv(csv);
+    assert.equal(parsed.imuCalibrated, expected);
+    assert.equal(parsed.frames.length, 100);
+    parsed.frames.forEach((frame, i) => {
+      const sample = (consumed ? rows[i].imuConsumed : rows[i].imu)!;
+      assert.deepEqual(frame.magUt, sample.mag);
+      assert.deepEqual(frame.accelMs2, sample.accel);
+    });
+    assert.ok(count.includes(`# imu=${expected ? "calibrated" : "raw"}`), count);
+  }
+  const mixed = dialogCsv(source, [csvRows[0], ...calibrated.slice(1)]);
+  assert.equal(mixed.csv, "");
+  assert.match(mixed.toast, /分段导出/);
+  const unknown = parseImuCsv(serializeAttitudeCsv(csvRows, csvIds, "external", true, true, false, []));
+  assert.equal(unknown.imuCalibrated, null);
+  assert.ok(unknown.notes.some(note => note.includes("未声明 IMU")));
+});
+
+// 下载入口只接收请求，没有浏览器落盘回执。通过真实弹窗监听器验证下载与确认是两次独立操作。
+function rawDialog() {
+  const record = {
+    rows: csvRows.map(({ t, imu, qTrue }) => ({ t, ...imu!, qTrue })),
+    saved: false, dropped: 0, sourceCalibrated: true, reference: "external" as const,
+  };
+  const pending: ReturnType<ExportDialogDeps["pendingRaw"]> = [];
+  const downloads: { csv: string; name: string }[] = [];
+  class Control {
+    id = ""; textContent = ""; disabled = false; checked = false;
+    onclick!: () => void;
+    onchange!: () => void;
+    constructor(readonly tagName: string) {}
+    append() {}
+    remove() {}
+  }
+  const elements: Control[] = [];
+  const modal = { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+  const controls: Record<string, unknown> = {
+    "export-dialog": modal, "export-imu": csvImu, "export-imu-calibrated": csvCal, "export-confirm": csvConfirm,
+    "export-meta": { append() {} }, "export-pending": { replaceChildren() {}, append() {} },
+  };
+  const original = globalThis.document;
+  Object.assign(globalThis, { document: {
+    getElementById: (id: string) => controls[id] ?? new EventTarget(),
+    querySelectorAll: () => [], querySelector: () => ({ value: "raw" }),
+    createElement(tagName: string) {
+      const node = new Control(tagName);
+      elements.push(node);
+      return node;
+    },
+  } });
+  let toast = "";
+  const unused = (): never => { throw new Error("回放全帧导出不应读取模拟或解算参数"); };
+  const dialog = createExportDialog({
+    logRows: () => [], logDropped: () => 0, rawRecord: () => record, pendingRaw: () => pending,
+    state: () => ({ simTime: 0.99, real: true, lastImu: null }), experimentConfig: () => ({ seed: 1 }),
+    currentReferenceKind: () => "external", dataSourceLabel: () => "回放",
+    estimatorIds: unused, comp: unused, mahony: unused, madg: unused, kalman: unused,
+    imuParams: unused, solveState: unused, insState: unused, scenarioSelect: unused,
+    downloadExport: (csv, _type, name) => downloads.push({ csv, name }), toast: text => { toast = text; },
+  });
+  return {
+    record, pending, downloads, modal, toast: () => toast,
+    open() { elements.length = 0; dialog.open(); },
+    download() { csvConfirm.dispatchEvent(new Event("click")); },
+    verify(checked = true) {
+      const check = elements.find(n => n.id === "export-raw-check")!;
+      check.checked = checked;
+      check.onchange();
+    },
+    save: () => elements.find(n => n.id === "export-raw-saved")!,
+    previous: () => elements.find(n => n.tagName === "button" && !n.id)!,
+    restore() { if (original) globalThis.document = original; else Reflect.deleteProperty(globalThis, "document"); },
+  };
+}
+
+test("全帧当前段：取消下载或关闭弹窗保持未确认，核对后才标记保存", () => {
+  const ui = rawDialog();
+  try {
+    ui.open(); assert.equal(ui.save(), undefined);
+    ui.download();
+    assert.equal(ui.modal.open, false, "下载后必须能继续操作主界面");
+    assert.equal(ui.record.saved, false, "触发下载不等于保存成功");
+    assert.doesNotMatch(ui.toast(), /已导出|已保存/);
+    assert.equal(ui.downloads[0].name, "raw-imu");
+    assert.equal(parseImuCsv(ui.downloads[0].csv).frames.length, 100);
+    ui.open(); assert.equal(ui.save().disabled, true);
+    ui.verify(); ui.verify(false);
+    assert.equal(ui.save().disabled, true, "取消核对应再次禁用确认按钮");
+    ui.verify();
+    ui.modal.close(); assert.equal(ui.record.saved, false);
+    ui.open(); assert.equal(ui.save().disabled, true, "重开应重新核对");
+    ui.verify();
+    assert.equal(ui.save().disabled, false);
+    ui.save().onclick();
+    assert.equal(ui.record.saved, true);
+    assert.equal(ui.modal.open, false);
+    assert.equal(ui.downloads.length, 1, "确认不应再次触发下载");
+    ui.open(); assert.equal(ui.save(), undefined);
+    ui.download(); assert.equal(ui.record.saved, true, "重复下载不撤销同一段的既有确认");
+  } finally { ui.restore(); }
+});
+
+test("全帧当前段：打开确认后追加、滚动裁剪或等长换段均不能沿用旧下载", () => {
+  const ui = rawDialog();
+  try {
+    const r = ui.record;
+    for (const change of [
+      () => r.rows.push({ ...r.rows[0], t: 1 }),
+      () => { r.rows.shift(); r.rows.push({ ...r.rows[0], t: 1.01 }); r.dropped++; },
+      () => { r.rows = r.rows.slice(); },
+    ]) {
+      ui.open(); ui.download(); ui.open();
+      ui.verify();
+      change();
+      ui.save().onclick();
+      assert.equal(r.saved, false);
+      ui.modal.close(); ui.open(); assert.equal(ui.save(), undefined);
+      ui.modal.close();
+    }
+  } finally { ui.restore(); }
+});
+
+test("全帧暂存段：30000 帧下载后仍在，重开可重试，二次确认才释放", () => {
+  const ui = rawDialog();
+  try {
+    const rows = Array.from({ length: 30000 }, (_, i) => ({ ...ui.record.rows[0], t: i / 500 }));
+    ui.pending.push({ ...ui.record, rows });
+    ui.record.rows = [];
+    ui.open(); ui.previous().onclick();
+    assert.equal(ui.pending.length, 1);
+    assert.match(ui.previous().textContent!, /确认已保存/);
+    assert.equal(ui.downloads[0].name, "previous-imu");
+    assert.equal(ui.downloads[0].csv.split("\n").filter(line => /^\d/.test(line)).length, 30000);
+    ui.modal.close(); ui.open();
+    ui.previous().onclick();
+    assert.equal(ui.downloads.length, 2);
+    assert.equal(ui.pending.length, 1);
+    ui.previous().onclick();
+    assert.equal(ui.pending.length, 0);
+    assert.equal(ui.record.saved, false);
+  } finally { ui.restore(); }
 });
 
 console.log(`schema-contract: ${passed} PASS / ${failed} FAIL`);

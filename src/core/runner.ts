@@ -44,6 +44,12 @@ export interface EstimatorRunMetrics {
   max: number;
   p50: number;
   p95: number;
+  /** 最后一个实际解算样本的误差（度）。旧报告可能没有该字段。 */
+  last?: number;
+  /** 稳态窗口算术均值（度）；与 steadyRmse 使用同一窗口。 */
+  steadyMean?: number;
+  /** 稳态窗口实际样本数。 */
+  steadyN?: number;
   /** 稳态窗口（末段 40%）RMSE：与全程 RMSE 分开，避免启动暂态主导均值 */
   steadyRmse: number;
   /** 互补滤波的稳态误差角标准差（度）；与稳态 RMSE 使用同一窗口，不参与排序。 */
@@ -148,6 +154,8 @@ export interface RunHooks {
    * 同步路径可在钩子里直接中止。
    */
   onProgress?: (t: number) => boolean | void;
+  /** 与页面曲线同拍。低解算频率时使用最近一次姿态和当前世界真值。 */
+  onChartSample?: (t: number, id: EstimatorId, errorDeg: number) => void;
   progressEverySec?: number;
   /** 每个世界步开始前检查，不依赖进度回调频率；true 表示取消。 */
   shouldCancel?: () => boolean;
@@ -262,7 +270,10 @@ function prepareRun(configIn: ExperimentConfig) {
     magEnabled: config.estimators.comp.magEnabled,
     autoCoarseAlign: config.autoCoarseAlign !== false,
   };
-  return { config, world, ests, options };
+  // 与在线步进同序：每个世界步读取上次解算的 q。只缓存估计器，不能缓存会被替换的四元数。
+  const feedback = config.closedLoop && config.feedbackSource !== "truth"
+    ? ests.find(e => e.id === config.feedbackSource) : undefined;
+  return { config, world, ests, options, feedback };
 }
 
 /**
@@ -545,13 +556,15 @@ export class MetricAccumulator {
       n,
       mean,
       rmse,
+      last: t.last,
+      steadyN: this.steadyN,
       max: n ? this.maxErr : NaN,
       // 短跑用全样本（精确）；长跑用定长蓄水池（等概率抽样，无相位混叠）
       p50,
       p95,
       steadyRmse,
       ...(this.trackSteadySpread && this.steadyN > 0
-        ? { steadyErrorStdDeg: Math.sqrt(Math.max(0, this.steadyM2 / this.steadyN)) } : {}),
+        ? { steadyMean: this.steadyMean, steadyErrorStdDeg: Math.sqrt(Math.max(0, this.steadyM2 / this.steadyN)) } : {}),
       steadyFromSec: cut,
       /** 分位数是否来自定长蓄水池（样本数超过 STATS_CAP 时为 true） */
       percentileApprox: this.truncated,
@@ -712,7 +725,7 @@ export function runTrace(
   // 上限参数必须是非负安全整数：NaN 会让 `steps.length >= maxSteps` 永远为假（等于没有上限），
   // 1.5 会多记一步。非法值回落到默认上限，而不是悄悄取消保护。
   const maxSteps = Number.isFinite(maxStepsIn) && maxStepsIn >= 1 ? Math.floor(maxStepsIn) : 20000;
-  const { config, world, ests, options } = prepareRun(configIn);
+  const { config, world, ests, options, feedback } = prepareRun(configIn);
 
   const steps: TraceStep[] = [];
   const traceEvents = new TraceEvents();
@@ -739,7 +752,7 @@ export function runTrace(
   for (let step = 0; step < totalSteps; step++) {
     if (steps.length >= maxSteps) break; // 到上限就停：不再空跑，endSec 才是真实记录终点
     const h = runStepSize(step, totalSteps, config.durationSec, world.t);
-    const sample = world.step(h, config.imu);
+    const sample = world.step(h, config.imu, feedback?.q);
     loop.step(sample, h, world.t);
   }
   const truncated = steps.length >= maxSteps && world.t < config.durationSec - 1e-9;
@@ -795,7 +808,7 @@ function* runTask(
   hooks: RunHooks,
   keepSeries: boolean,
 ): RunTask<HeadlessRunResult & { series?: ErrorSeries[] }> {
-  const { config, world, ests, options } = prepareRun(configIn);
+  const { config, world, ests, options, feedback } = prepareRun(configIn);
   for (const e of ests) {
     if (e instanceof KalmanEstimator) e.trackNumericalHealth = hooks.trackNumericalHealth === true;
   }
@@ -806,7 +819,7 @@ function* runTask(
       capOverride: hooks.statsCapOverride,
       plannedEndSec: config.durationSec,
       steadyFromSec: config.steadyFromSec ?? null,
-      trackSteadySpread: e.id === "comp",
+      trackSteadySpread: e.id === "comp" || e.id === "madg",
     });
     a.setReservoirSeed((config.seed ^ 0x9e3779b9) >>> 0);
     if (e instanceof KalmanEstimator) {
@@ -876,8 +889,11 @@ function* runTask(
       break;
     }
     const h = runStepSize(step, totalSteps, config.durationSec, world.t);
-    const sample = world.step(h, config.imu);
+    const sample = world.step(h, config.imu, feedback?.q);
     loop.step(sample, h, world.t);
+    if (hooks.onChartSample && (step + 1) % (RUN_HZ / 25) === 0 && h === RUN_H) {
+      for (const e of ests) hooks.onChartSample(world.t, e.id as EstimatorId, qAngleBetween(e.q, world.q) * DEG);
+    }
     if (world.t >= nextProgress) {
       nextProgress += every;
       if (hooks.onProgress?.(world.t) === false) {

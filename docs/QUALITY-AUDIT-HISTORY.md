@@ -128,8 +128,8 @@ git log --all -- docs/NEXT-ITERATION-ROADMAP.md
 ## 6. 后续与当前入口
 
 - 历史软件评估（2026-11-03／11-05）与 2026-11-18 阶段评分：见第 1 节与第 5 节 Git 定位
-- 当前实施工单：[`ROADMAP.md`](ROADMAP.md)
-- 证据使用原则及历史验证：[`VERIFICATION-EVIDENCE.md`](VERIFICATION-EVIDENCE.md)
-- 教学最新评估、体积与磁盘治理：[`TEACHING-REVIEW-FOURTH-2026-11-18.md`](TEACHING-REVIEW-FOURTH-2026-11-18.md)
-- 架构与当前事实：[`PROJECT-STATE.md`](PROJECT-STATE.md)
-- 产品变更：[`CHANGELOG.md`](CHANGELOG.md)
+- 早期工单与实施顺序：[软件优化路线图](ROADMAP.md)
+- 证据使用原则及历史验证：[验证证据](VERIFICATION-EVIDENCE.md)
+- 教学第五次评估：[结构减重与功能补齐](TEACHING-REVIEW-FIFTH-2026-11-19.md)；此前的磁盘治理与证据回执见[第四次复核](TEACHING-REVIEW-FOURTH-2026-11-18.md)
+- 架构与当前事实：[项目状态](PROJECT-STATE.md)
+- 产品变更：[变更日志](CHANGELOG.md)

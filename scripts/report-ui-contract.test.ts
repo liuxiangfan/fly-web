@@ -83,6 +83,13 @@ test("events=null / [] / 超上限：三种文案与截断行数", () => {
   assert.match(manyVm.eventsSummary, /完整内容以导出 JSON 为准/);
 });
 
+test("历史报告导入显示事件与对照未保存，不推断是否开启或创建", () => {
+  const vm = reportViewModel(buildExperimentReport(makeInput({ fromHistory: true })), { kind: "imported", fileName: "history.json" });
+  assert.match(vm.eventsSummary, /未保存.*事件/);
+  assert.match(vm.comparisonSummary, /未保存.*对照/);
+  assert.doesNotMatch([vm.eventsSummary, vm.comparisonSummary, ...vm.notes].join(""), /未开启|未创建/);
+});
+
 test("导入横幅：只读、文件名、不应用配置、不改变当前运行", () => {
   const vm = reportViewModel(buildExperimentReport(makeInput()), { kind: "imported", fileName: "r.json" });
   assert.match(vm.banner, /只读查看导入文件：r\.json/);

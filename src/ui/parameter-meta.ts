@@ -266,7 +266,7 @@ function formatValue(meta: ControlMeta, value: ParameterValue | undefined, inclu
   if (typeof value === "string") {
     if (meta.id === "mag-mode") {
       if (value === "full") return "完整 MARG";
-      if (value === "yaw") return "简化（只约束偏航）";
+      if (value === "yaw") return "简化（以航向为主）";
     }
     if (meta.id === "kalman-gate") {
       if (value === "mahalanobis") return "χ² 马氏距离";
@@ -334,7 +334,7 @@ function modeNote(meta: ControlMeta, after: ParameterValue): string | undefined 
   if (meta.id === "mag-mode") {
     return after === "full"
       ? "模式说明：完整 MARG 使用整条磁场向量并做磁倾角补偿（Mahony/Madgwick）"
-      : "模式说明：简化模式只取磁场误差的偏航分量来约束航向";
+      : "模式说明：Mahony 只用磁修正的机体 Z 分量，倾斜时也会影响横滚和俯仰";
   }
   if (meta.id === "kalman-gate") {
     return after === "mahalanobis"

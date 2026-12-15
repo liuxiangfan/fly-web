@@ -6,7 +6,7 @@
 > 当前构建与证据数字以 [`PROJECT-STATE.md`](PROJECT-STATE.md) 的 current 区域为准（本文不复制易漂移的摘要）。
 > 本文修复完成后预期评分 80–88/100（剩余扣分来自人工验收边界）。
 > 教学设计规格见 [`TEACHING-INTERACTION-EXPANSION-PLAN.md`](TEACHING-INTERACTION-EXPANSION-PLAN.md)；
-> C/D 预算决策见 [`CD-WIRING-DECISION-PLAN.md`](CD-WIRING-DECISION-PLAN.md)；
+> C/D 的历史预算决策见 [变更日志](CHANGELOG.md#2026-11-16--cd-接线-p2一次性有归因调线并接线完成)；
 > 当前项目事实见 [`PROJECT-STATE.md`](PROJECT-STATE.md)。
 >
 > **后续独立复核（2026-11-17）**：既有 FIX 修复与门禁通过，但固定练习的现场隔离、因果判据、教材门控场景及历史 ESKF 联动仍有新增反例；不要把本页“FIX 已完成”理解为整个教学方案已闭合。评分和 TQ-01～TQ-09 整改要求见 [`TEACHING-REVIEW-2026-11-17.md`](TEACHING-REVIEW-2026-11-17.md)。保留本页原执行记录，后续修复按 TQ 编号追踪。

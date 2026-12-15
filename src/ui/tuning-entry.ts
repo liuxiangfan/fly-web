@@ -1,12 +1,13 @@
 /** 调参工作台的宿主装配：只在按需打开时加载，避免把配置/读回逻辑静态塞进主包。 */
 import "./tuning.css";
-import { mountTuningPanel, type TuningPanelApi } from "./tuning-panel";
+import { mountTuningPanel, type TuningPanelApi, type TuningReplay } from "./tuning-panel";
 import { quantizeSliderValue } from "../core/archive-ui";
 import type { ExperimentConfig } from "../core/experiment-config";
 import { tuningKeys, type TuningEstimator, type TuningParameter, type TuningValues } from "../core/tuning-spec";
 
 export interface TuningEntryHost {
   currentConfig(): ExperimentConfig;
+  replay(): TuningReplay | null;
   /** 写指定算法的单个增益及其控件，不派发配置事件。 */
   writeParameter(key: TuningParameter, value: number): void;
   notifyApplied(): void;
@@ -75,9 +76,9 @@ export function mountTuningEntry(host: TuningEntryHost): TuningPanelApi {
         gyroNoiseDps: gyroNoiseDps.spec, obsNoise: obsNoise.spec };
     },
     buildId: host.buildId,
+    replay: host.replay,
     apply,
     stale,
   });
-  const markStale = () => { if (stale()) panel.markStale(); };
-  return { ...panel, markStale, open: () => { markStale(); panel.open(); } };
+  return panel;
 }

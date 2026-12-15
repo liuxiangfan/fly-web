@@ -13,7 +13,7 @@
  */
 import type { ImuSample } from "./imu";
 import type { Quat, V3 } from "./quat";
-import type { EstimatorTelemetry, KalmanStepSnapshot } from "../estimators";
+import type { EstimatorTelemetry, KalmanStepSnapshot, MahonyStepSnapshot } from "../estimators";
 import type { EstimatorId } from "./experiment-config";
 import type { ReferenceKind } from "./data-source";
 
@@ -35,14 +35,20 @@ export interface ReviewFrame {
   /** 本子步／记录点的数据时间（秒），不是 rAF 墙钟时间。 */
   t: number;
   truth: { kind: ReferenceKind; q: Quat | null };
-  estimate: { id: EstimatorId; q: Quat };
+  estimate: { id: EstimatorId; q: Quat; magEnabled?: boolean; gateEnabled?: boolean };
   input: {
+    /** 源帧终点（本轮数据时间），可与子步消费时刻 t、各通道采样时间不同。 */
+    sourceT: number | null;
     raw: ImuSample;
     consumed: { gyro: V3; accel: V3; mag: V3 };
   };
   telemetry: EstimatorTelemetry;
   errors: { totalDeg: number | null; tiltDeg: number | null; yawDeg: number | null };
   eskf?: KalmanStepSnapshot | null;
+  /** Mahony 手算快照；只在显式采集时写入，null 表示本帧没有快照。 */
+  mahony?: MahonyStepSnapshot | null;
+  /** 普通更新后发生粗对准时为 true，不能与快照 qFinal 强行比较。 */
+  aligned?: boolean;
 }
 
 /** buildReviewFrame 的入参：来源值保持原样，由 helper 负责复制与真值归一。 */
@@ -54,6 +60,9 @@ export interface BuildReviewFrameInput {
   truthQ: Quat | null;
   estimateId: EstimatorId;
   estimateQ: Quat;
+  magEnabled?: boolean;
+  gateEnabled?: boolean;
+  sourceT?: number;
   raw: ImuSample;
   consumed: { gyro: V3; accel: V3; mag: V3 };
   telemetry: EstimatorTelemetry;
@@ -62,6 +71,9 @@ export interface BuildReviewFrameInput {
   yawDeg: number | null;
   /** 本帧对应的 ESKF 单步快照；缺省不写字段，null 表示“本轮无快照”。 */
   eskf?: KalmanStepSnapshot | null;
+  /** 本帧对应的 Mahony 手算快照；缺省不写字段，null 表示“本轮无快照”。 */
+  mahony?: MahonyStepSnapshot | null;
+  aligned?: boolean;
 }
 
 /** nearest 的结果：无帧时两项都为 null；actualDt = frame.t − 请求 t（带符号）。 */
@@ -175,13 +187,17 @@ function cloneNullableFinite(value: unknown, path: string): number | null {
   return value === null ? null : finiteNumber(value, path);
 }
 
-function cloneImuSample(value: unknown, path: string): ImuSample {
-  if (!isRecord(value)) bad(path, "must be an IMU sample object");
-  const out: ImuSample = {
+function cloneAxes(value: Record<string, unknown>, path: string): ReviewFrame["input"]["consumed"] {
+  return {
     gyro: cloneV3(value.gyro, `${path}.gyro`),
     accel: cloneV3(value.accel, `${path}.accel`),
     mag: cloneV3(value.mag, `${path}.mag`),
   };
+}
+
+function cloneImuSample(value: unknown, path: string): ImuSample {
+  if (!isRecord(value)) bad(path, "must be an IMU sample object");
+  const out: ImuSample = cloneAxes(value, path);
   // times 只有真实存在时才复制；不存在表示透传快路径，不能补成当前时间。
   if (value.times !== undefined) {
     if (!isRecord(value.times)) bad(`${path}.times`, "must be an object when present");
@@ -192,6 +208,8 @@ function cloneImuSample(value: unknown, path: string): ImuSample {
       mag: finiteNumber(times.mag, `${path}.times.mag`),
     };
   }
+  if (value.hasMag !== undefined) out.hasMag = booleanValue(value.hasMag, `${path}.hasMag`);
+  if (value.gyroSaturated !== undefined) out.gyroSaturated = booleanValue(value.gyroSaturated, `${path}.gyroSaturated`);
   return out;
 }
 
@@ -224,23 +242,14 @@ function cloneTelemetry(value: unknown): EstimatorTelemetry {
     magValid: booleanValue(value.magValid, "telemetry.magValid"),
     detail: cloneDetail(value.detail, "telemetry.detail"),
   };
-  if (value.accelAccepted !== undefined) {
-    out.accelAccepted = booleanValue(value.accelAccepted, "telemetry.accelAccepted");
+  for (const key of ["accelAccepted", "magAccepted"] as const) {
+    if (value[key] !== undefined) out[key] = booleanValue(value[key], `telemetry.${key}`);
   }
-  if (value.magAccepted !== undefined) {
-    out.magAccepted = booleanValue(value.magAccepted, "telemetry.magAccepted");
+  for (const key of ["accelState", "magState"] as const) {
+    if (value[key] !== undefined) out[key] = cloneObservationState(value[key], `telemetry.${key}`);
   }
-  if (value.accelState !== undefined) {
-    out.accelState = cloneObservationState(value.accelState, "telemetry.accelState");
-  }
-  if (value.magState !== undefined) {
-    out.magState = cloneObservationState(value.magState, "telemetry.magState");
-  }
-  if (value.accelReasonCode !== undefined) {
-    out.accelReasonCode = cloneReasonCode(value.accelReasonCode, "telemetry.accelReasonCode");
-  }
-  if (value.magReasonCode !== undefined) {
-    out.magReasonCode = cloneReasonCode(value.magReasonCode, "telemetry.magReasonCode");
+  for (const key of ["accelReasonCode", "magReasonCode"] as const) {
+    if (value[key] !== undefined) out[key] = cloneReasonCode(value[key], `telemetry.${key}`);
   }
   return out;
 }
@@ -278,7 +287,7 @@ function cloneOpaque(value: unknown, path: string, seen: Set<object> = new Set()
  * 校验并深拷贝一帧。push / buildReviewFrame 共用同一条路径，
  * 因此手工构造的坏帧与 helper 漏字段的行为完全一致。
  */
-function cloneFrame(value: unknown): ReviewFrame {
+export function cloneFrame(value: unknown): ReviewFrame {
   if (!isRecord(value)) bad("frame", "must be an object");
   const runId = finiteNumber(value.runId, "runId");
   const seq = finiteNumber(value.seq, "seq");
@@ -315,12 +324,9 @@ function cloneFrame(value: unknown): ReviewFrame {
     truth: { kind, q: truthQ },
     estimate: { id: estimateId, q: estimateQ },
     input: {
+      sourceT: cloneNullableFinite(inputRaw.sourceT ?? null, "input.sourceT"),
       raw: cloneImuSample(inputRaw.raw, "input.raw"),
-      consumed: {
-        gyro: cloneV3(consumedRaw.gyro, "input.consumed.gyro"),
-        accel: cloneV3(consumedRaw.accel, "input.consumed.accel"),
-        mag: cloneV3(consumedRaw.mag, "input.consumed.mag"),
-      },
+      consumed: cloneAxes(consumedRaw, "input.consumed"),
     },
     telemetry: cloneTelemetry(value.telemetry),
     errors: {
@@ -330,12 +336,19 @@ function cloneFrame(value: unknown): ReviewFrame {
     },
   };
 
+  for (const key of ["magEnabled", "gateEnabled"] as const) {
+    if (estimateRaw[key] !== undefined) out.estimate[key] = booleanValue(estimateRaw[key], `estimate.${key}`);
+  }
   if (value.eskf !== undefined) {
     out.eskf =
       value.eskf === null
         ? null
         : (cloneOpaque(value.eskf, "eskf") as KalmanStepSnapshot);
   }
+  if (value.mahony !== undefined) {
+    out.mahony = value.mahony === null ? null : cloneOpaque(value.mahony, "mahony") as MahonyStepSnapshot;
+  }
+  if (value.aligned !== undefined) out.aligned = booleanValue(value.aligned, "aligned");
   return out;
 }
 
@@ -354,11 +367,13 @@ export function buildReviewFrame(input: BuildReviewFrameInput): ReviewFrame {
     seq: input.seq,
     t: input.t,
     truth: { kind: input.truthKind, q: truthQ },
-    estimate: { id: input.estimateId, q: input.estimateQ },
-    input: { raw: input.raw, consumed: input.consumed },
+    estimate: { id: input.estimateId, q: input.estimateQ, magEnabled: input.magEnabled, gateEnabled: input.gateEnabled },
+    input: { sourceT: input.sourceT, raw: input.raw, consumed: input.consumed },
     telemetry: input.telemetry,
     errors: { totalDeg: input.totalDeg, tiltDeg: input.tiltDeg, yawDeg: input.yawDeg },
-    ...(input.eskf !== undefined ? { eskf: input.eskf } : {}),
+    eskf: input.eskf,
+    mahony: input.mahony,
+    aligned: input.aligned,
   });
 }
 
@@ -464,11 +479,13 @@ export class ReviewBuffer {
    * 找指定 runId 中离 t 最近的帧。
    * actualDt = frame.t − t（秒，带符号）；超过容差时 frame 与 actualDt 都为 null。
    * 等距时优先更早帧（t 较小，其次 seq 较小），与事件时间轴的 nearest 口径一致。
+   * 刷新已选帧时可传入 preferredSeq，保留同一时刻的精确选择。
    */
   nearest(
     runId: number,
     t: number,
     toleranceSec: number = DEFAULT_NEAREST_TOLERANCE_SEC,
+    preferredSeq?: number,
   ): NearestReviewFrame {
     const id = queryRunId(runId, "nearest");
     if (typeof t !== "number" || !Number.isFinite(t)) {
@@ -484,6 +501,10 @@ export class ReviewBuffer {
       const frame = this.frameAt(i);
       if (frame.runId !== id) continue;
       const dt = Math.abs(frame.t - t);
+      if (dt === 0 && frame.seq === preferredSeq) {
+        best = frame;
+        break;
+      }
       if (dt > toleranceSec) continue;
       if (
         best === null ||

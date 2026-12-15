@@ -23,6 +23,8 @@ import { mulberry32 } from "./rng";
 export const EXPERIMENT_SCHEMA_VERSION = 3;
 
 export type EstimatorId = "pure" | "comp" | "mahony" | "madg" | "kalman";
+export type FeedbackSource = "truth" | EstimatorId;
+export const DEFAULT_FEEDBACK_SOURCE = "mahony";
 export type MagMode = "yaw" | "full";
 /** 磁校准拟合模型：对角（offset+scale）或完整 3×3 椭球 */
 export type MagCalModel = "diag" | "full";
@@ -62,6 +64,10 @@ export interface ExperimentConfig {
   /** 确定性随机种子；相同配置 + seed 必须逐帧可复现 */
   seed: number;
   scenario: string;
+  /** 模拟控制器使用所选姿态反馈，旧档默认关闭。 */
+  closedLoop?: boolean;
+  /** 与模型来源共用选择，旧档默认 Mahony。选 truth 或关闭闭环时控制器使用真值。 */
+  feedbackSource?: FeedbackSource;
   durationSec: number;
   solveRateHz: number;
   imu: ImuParams;
@@ -152,6 +158,8 @@ export const DEFAULT_EXPERIMENT_CONFIG: ExperimentConfig = {
   schemaVersion: EXPERIMENT_SCHEMA_VERSION,
   seed: 0x5eed,
   scenario: "hover",
+  closedLoop: false,
+  feedbackSource: DEFAULT_FEEDBACK_SOURCE,
   durationSec: 30,
   solveRateHz: 500,
   imu: { ...DEFAULT_IMU_PARAMS },
@@ -224,10 +232,21 @@ export function cloneAccelCalibration(cal: AccelCalibration): AccelCalibration {
   };
 }
 
+function isFeedbackSource(value: unknown): value is FeedbackSource {
+  return value === "truth" || (typeof value === "string" && Object.prototype.hasOwnProperty.call(DEFAULT_ESTIMATOR_TUNING, value));
+}
+
+/** 运动学剧本直接规定真值轨迹，跳过跟踪控制器，不能开启闭环。 */
+export function effectiveClosedLoop(scenario: string, enabled?: boolean): boolean {
+  return enabled === true && !scenarios[scenario]?.kinematic;
+}
+
 /** 深拷贝，避免调用方修改默认配置 */
 export function cloneExperimentConfig(c: ExperimentConfig): ExperimentConfig {
   return {
     ...c,
+    closedLoop: effectiveClosedLoop(c.scenario, c.closedLoop),
+    feedbackSource: c.feedbackSource ?? DEFAULT_FEEDBACK_SOURCE,
     imu: { ...c.imu },
     estimators: structuredCloneTuning(c.estimators),
     initialAttitude: {
@@ -311,6 +330,8 @@ export function canonicalizeExperimentConfig(c: ExperimentConfig): ExperimentCon
     schemaVersion: EXPERIMENT_SCHEMA_VERSION,
     seed: c.seed,
     scenario: c.scenario,
+    closedLoop: effectiveClosedLoop(c.scenario, c.closedLoop),
+    feedbackSource: c.feedbackSource ?? DEFAULT_FEEDBACK_SOURCE,
     durationSec: c.durationSec,
     solveRateHz: c.solveRateHz,
     imu,
@@ -466,7 +487,8 @@ export function experimentConfigProblems(raw: unknown, required = true): ConfigP
     v => Number.isInteger(v) && (v as number) >= KERNEL_SOLVE_RATE_HZ.min && (v as number) <= KERNEL_SOLVE_RATE_HZ.max, required);
   check(raw, "magModel", "magModel", v => v === "diag" || v === "full", required);
   check(raw, "magTargetUts", "magTargetUts", positive);
-  for (const k of ["magCalibrationApplied", "accelCalibrationApplied", "autoCoarseAlign"]) check(raw, k, k, bool);
+  check(raw, "feedbackSource", "feedbackSource", isFeedbackSource);
+  for (const k of ["closedLoop", "magCalibrationApplied", "accelCalibrationApplied", "autoCoarseAlign"]) check(raw, k, k, bool);
   // 手动目标角由三个 ±180° 滑块表达；超出范围会被控件夹住。
   check(raw, "manualTargetDeg", "manualTargetDeg", v => triple(v) && (v as number[]).every(x => x >= -180 && x <= 180));
   check(raw, "steadyFromSec", "steadyFromSec", v => v === null || num(0, 86400)(v));
@@ -547,6 +569,8 @@ export function migrateExperimentConfig(raw: unknown): ExperimentConfig {
   base.schemaVersion = EXPERIMENT_SCHEMA_VERSION;
   base.seed = num(o.seed, base.seed);
   base.scenario = typeof o.scenario === "string" ? o.scenario : base.scenario;
+  base.closedLoop = effectiveClosedLoop(base.scenario, o.closedLoop === true);
+  if (isFeedbackSource(o.feedbackSource)) base.feedbackSource = o.feedbackSource;
   base.durationSec = num(o.durationSec, base.durationSec);
   base.solveRateHz = num(o.solveRateHz, base.solveRateHz);
   if (o.imu && typeof o.imu === "object") {

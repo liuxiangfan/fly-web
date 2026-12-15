@@ -80,6 +80,36 @@ function pureTelemetry(): EstimatorTelemetry {
  *  - `full`：完整磁场向量 + 磁倾角补偿参考场（Madgwick 2011 / Mahony 2008 的标准做法） */
 export type MagMode = "yaw" | "full";
 
+/** 可选的 Mahony 单子步诊断；仅显式挂 sink 时产生，供教材手算与生产值对照。 */
+export interface MahonyStepSnapshot {
+  dt: number;
+  qInput: Quat;
+  qFinal: Quat;
+  gyro: V3;
+  predictedGravity: V3;
+  measuredGravity: V3;
+  /** 候选重力叉积；拒绝帧也只作几何说明，不代表已应用。 */
+  gravityCross: V3;
+  /** 实际进入积分/P/I 的合成误差；拒绝时为零。 */
+  appliedError: V3;
+  magMode: MagMode;
+  /** 本步执行了磁场强度检查；是否采用看 magContribution，缺列看源帧 hasMag。 */
+  magEvaluated: boolean;
+  magContribution: V3 | null;
+  eIntBefore: V3;
+  eIntAfter: V3;
+  iScale: number;
+  kp: number;
+  ki: number;
+  kP: number;
+  pTerm: V3;
+  iTerm: V3;
+  omega: V3;
+  accelUsed: boolean;
+  wouldReject: boolean;
+  forceAccept: boolean;
+}
+
 export interface Estimator {
   id: "truth" | "pure" | "comp" | "mahony" | "madg" | "kalman";  label: string;
   color: string;
@@ -555,6 +585,7 @@ export class MahonyEstimator implements Estimator {
   private eInt: V3 = [0, 0, 0];
   private age = 0;
   telemetry = emptyTelemetry();
+  diagnostics?: (snapshot: MahonyStepSnapshot) => void;
   magEnabled = false;
   /** 磁修正形态：`yaw` = 只用 (m×m̂)_z 约束偏航（本装置最初的简化）；
    *  `full` = 完整磁场向量叉积 + 磁倾角补偿参考场（Mahony MARG 的标准做法） */
@@ -567,12 +598,24 @@ export class MahonyEstimator implements Estimator {
   private gate = new GateRecovery();
   update(gyro: V3, accel: V3, mag: V3, dt: number): void {
     this.age += dt;
+    const capture = this.diagnostics;
+    const qInput = capture ? { ...this.q } : null;
+    const eIntBefore = capture ? [...this.eInt] as V3 : null;
+    let gravityCross: V3 | null = null;
+    let appliedError: V3 | null = null;
+    let magContribution: V3 | null = null;
+    let iScale = 1;
     const kP = this.kp * rampK(this.age, this.rampEnabled);
     const { w, x, y, z } = this.q;
     const norm = Math.hypot(accel[0], accel[1], accel[2]);
     let omega: V3 = [gyro[0], gyro[1], gyro[2]];
     const predicted: V3 = [2 * (x * z - w * y), 2 * (w * x + y * z), 1 - 2 * x * x - 2 * y * y];
     const measured: V3 = norm > 1e-6 ? [accel[0] / norm, accel[1] / norm, accel[2] / norm] : [0, 0, 0];
+    if (capture) gravityCross = [
+      measured[1] * predicted[2] - measured[2] * predicted[1],
+      measured[2] * predicted[0] - measured[0] * predicted[2],
+      measured[0] * predicted[1] - measured[1] * predicted[0],
+    ];
     let pTerm: V3 = [0, 0, 0];
     let iTerm: V3 = [0, 0, 0];
     let iUsage = 0;
@@ -592,10 +635,12 @@ export class MahonyEstimator implements Estimator {
       let ex = ay * vz - az * vy;
       let ey = az * vx - ax * vz;
       let ez = ax * vy - ay * vx;
+      if (capture) gravityCross = [ex, ey, ez];
 
       magOk = this.magEnabled && magIsPlausible(mag);
       if (magOk) {
         const mn = Math.hypot(mag[0], mag[1], mag[2]);
+        const magWeight = 0.5; // 两种模式都对单位向量叉积施加同一磁观测权重 k₂/k₁
         if (this.magMode === "full") {
           // 标准 MARG（Mahony 2008 的推广形式）：参考场由**测量本身**构造
           //（磁倾角补偿），误差取实测磁场与预测磁场的**完整向量叉积**——
@@ -608,24 +653,28 @@ export class MahonyEstimator implements Estimator {
           const mex = mHat[1] * mPred[2] - mHat[2] * mPred[1];
           const mey = mHat[2] * mPred[0] - mHat[0] * mPred[2];
           const mez = mHat[0] * mPred[1] - mHat[1] * mPred[0];
-          // 权重 k₂/k₁ = 0.5：磁观测比重力观测更不可信（软铁/硬铁/电机干扰）
-          ex += 0.5 * mex;
-          ey += 0.5 * mey;
-          ez += 0.5 * mez;
+          ex += magWeight * mex;
+          ey += magWeight * mey;
+          ez += magWeight * mez;
+          if (capture) magContribution = [magWeight * mex, magWeight * mey, magWeight * mez];
           magErrMag = Math.hypot(mex, mey, mez);
         } else {
-          // 简化版：只取 (m × m_pred) 的 z 分量并入 ez——磁场只约束偏航。
+          // 简化版只取机体 Z 分量。固定参考场也以 μT 表示，叉积须除以两侧模长。
           const mPred = qRotInv(this.q, MAG_WORLD_NED);
-          ez += ((mag[0] * mPred[1] - mag[1] * mPred[0]) / mn) * 0.5;
+          const mez = (mag[0] * mPred[1] - mag[1] * mPred[0]) / (mn * MAG_REF);
+          ez += magWeight * mez;
+          if (capture) magContribution = [0, 0, magWeight * mez];
           // 教学读数：倾斜补偿磁航向
           const eu = qToEuler(this.q);
           yawMagDeg = tiltCompensatedYaw(eu.roll, eu.pitch, mag[0], mag[1], mag[2]) * (180 / Math.PI);
         }
       }
 
+      if (capture) appliedError = [ex, ey, ez];
       this.eInt = [this.eInt[0] + ex * dt, this.eInt[1] + ey * dt, this.eInt[2] + ez * dt];
       const iCap = Math.hypot(this.eInt[0], this.eInt[1], this.eInt[2]);
       const scale = iCap > 5 ? 5 / iCap : 1; // 积分限幅
+      iScale = scale;
       pTerm = [kP * ex, kP * ey, kP * ez];
       iTerm = [this.ki * this.eInt[0] * scale, this.ki * this.eInt[1] * scale, this.ki * this.eInt[2] * scale];
       iUsage = Math.min(1, iCap / 5); // 限幅用量：0 表示积分项空载，1 表示已顶格
@@ -699,6 +748,14 @@ export class MahonyEstimator implements Estimator {
             : { magEnabled: 0 }),
       },
     };
+    if (capture && qInput && eIntBefore && gravityCross) {
+      capture({
+        dt, qInput, qFinal: { ...this.q }, gyro: [...gyro], predictedGravity: [...predicted], measuredGravity: [...measured],
+        gravityCross, appliedError: appliedError ?? [0, 0, 0], magMode: this.magMode, magEvaluated: accelUsed && this.magEnabled,
+        magContribution, eIntBefore, eIntAfter: [...this.eInt], iScale, kp: this.kp, ki: this.ki, kP,
+        pTerm: [...pTerm], iTerm: [...iTerm], omega: [...omega], accelUsed, wouldReject, forceAccept,
+      });
+    }
   }
   reset(initial?: Quat): void {
     this.q = initial ? { ...initial } : qId();

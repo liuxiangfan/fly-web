@@ -4,7 +4,7 @@
  *  1. public/data 下四份 JSON 都能解析为顶层数组；
  *  2. 每份 JSON 与 TS 真源逐项深相等（experiments / challenges / TOUR_STEPS / activities）；
  *  3. 序列化是确定性的：稳定键序、2 空格缩进、末尾恰好一个换行；
- *  4. id 非空且唯一，条数为 19 实验 / 3 挑战 / 13 引导步骤 / 5 学习活动；
+ *  4. id 非空且唯一，条数为 19 实验 / 3 挑战 / 13 引导步骤 / 6 学习活动；
  *  5. 必填字段与跨目录引用（tour.exp → experiments.id、activity.evidence.experimentId）完整。
  *
  * 运行：npx tsx scripts/catalog-contract.test.ts（已并入 npm run contracts）
@@ -108,11 +108,18 @@ for (const key of KEYS) {
   });
 }
 
-test("预期条数：19 个实验 / 3 个挑战 / 13 步引导 / 5 道学习活动", () => {
+test("引导结束前切回四轴姿态，惯导和整定挑战均有可见的视图", () => {
+  const steps = arrayOf("tour") as TourStep[];
+  assert.deepEqual(steps.slice(-2).map(step => [step.view, step.panel]), [
+    ["attitude", "ins"], ["attitude", "challenge"],
+  ]);
+});
+
+test("预期条数：19 个实验 / 3 个挑战 / 13 步引导 / 6 道学习活动", () => {
   assert.equal(arrayOf("experiments").length, 19);
   assert.equal(arrayOf("challenges").length, 3);
   assert.equal(arrayOf("tour").length, 13);
-  assert.equal(arrayOf("activities").length, 5);
+  assert.equal(arrayOf("activities").length, 6);
 });
 
 test("实验必填字段完整", () => {
@@ -151,6 +158,10 @@ test("学习活动必填字段、证据引用与选项判定口径完整", () =>
     "max",
     "p50",
     "p95",
+    "last",
+    "steadyMean",
+    "steadyN",
+    "steadyErrorStdDeg",
     "steadyRmse",
     "tiltRmse",
     "yawRmse",
@@ -206,6 +217,10 @@ test("学习活动证据模型：patch/predicate 完整且与正确项一致", (
     "max",
     "p50",
     "p95",
+    "last",
+    "steadyMean",
+    "steadyN",
+    "steadyErrorStdDeg",
     "steadyRmse",
     "tiltRmse",
     "yawRmse",
@@ -296,7 +311,9 @@ test("学习活动证据模型：patch/predicate 完整且与正确项一致", (
       for (const choice of raw.choices ?? []) {
         const predicate: EvidencePredicate = raw.evidencePredicates[choice.id];
         const isCorrect = (raw.correctChoiceIds ?? []).includes(choice.id);
-        if (isCorrect) {
+        if (raw.id === "madgwick-beta-scan") {
+          assert.equal(predicate.kind, "metric-compare-runs", `${choice.id} 须根据两组实测判定`);
+        } else if (isCorrect) {
           assert.notEqual(
             predicate.kind,
             "always-false",
@@ -312,8 +329,8 @@ test("学习活动证据模型：patch/predicate 完整且与正确项一致", (
       }
     }
   }
-  assert.equal(patched, 4, "4 道数值/选项题需要 runner patch；几何题不需要");
-  assert.equal(multiRun, 2, "Ki 题与偏航题需要多次运行");
+  assert.equal(patched, 5, "5 道数值/选项题需要 runner patch；几何题不需要");
+  assert.equal(multiRun, 3, "Ki、β 与偏航题需要多次运行");
 });
 
 test("引导步骤必填字段与实验引用完整", () => {
@@ -345,7 +362,10 @@ test("学习 claim 注册表：id 唯一、目标存在、动作类型匹配、�
 
   const ids = LEARNING_CLAIMS.map((claim) => claim.id);
   assert.equal(new Set(ids).size, ids.length, `claim id 重复：${ids.join(", ")}`);
-  assert.equal(LEARNING_CLAIMS.length, 13, "教材 claim 应覆盖 13 条主要结论");
+  assert.equal(LEARNING_CLAIMS.length, 23, "11 条实验索引与 12 道练习均有独立入口");
+  const yawCard = indexHtml.split('id="l-exercise-3"')[1].split('id="l-exercise-4"')[0];
+  assert.doesNotMatch(yawCard, /偏航不可观/, "第 3 题静态入口不得提前给出结论");
+  assert.doesNotMatch(findClaim("claim-yaw-unobservable")!.label, /偏航不可观/);
 
   for (const claim of LEARNING_CLAIMS) {
     assert.ok(claim.id.trim().length > 0, "claim id 为空");
@@ -398,18 +418,30 @@ test("index.html 的 data-claim 占位与注册表一一对应（无未知、无
   }
 });
 
+test("A4 磁修正说明区分机体 Z 轴与欧拉偏航角", () => {
+  const tour = TOUR_STEPS.find(step => step.id === "margFull")!;
+  assert.doesNotMatch(indexHtml + tour.title + tour.body, /只约束偏航/);
+  assert.match(tour.body, /机体 z 分量/i);
+  assert.match(indexHtml, /机体 Z 分量，机体倾斜时横滚、俯仰也会变化/);
+});
+
 test("TR-04 门控目录与教材：同一有限窗口，不承诺贴地或峰值降低", () => {
   const gate = EXPERIMENTS.find((experiment) => experiment.id === "gate")!;
   const generatedGate = (arrayOf("experiments") as ExperimentSpec[]).find((experiment) => experiment.id === gate.id)!;
-  const paragraph = indexHtml.match(/<p><span class="k k3">改了会怎样<\/span>用「方向门控救场」实验：[\s\S]*?<\/p>/)?.[0];
+  const paragraph = indexHtml.match(/<p><span class="k k3">改了会怎样<\/span>用?「方向门控救场」[\s\S]*?<\/p>/)?.[0];
   const row = labsHtml.match(/<tr><td>方向门控救场<\/td>[\s\S]*?<\/tr>/)?.[0];
   assert.ok(paragraph && row, "必须保留门控教材段落与索引行");
+  for (const preset of [gate, generatedGate]) {
+    assert.equal(preset.sliders?.["mahony-kp"], 1);
+    assert.equal(preset.sliders?.["mahony-ki"], 0.05);
+  }
   for (const text of [gate.observe, generatedGate.observe, paragraph, row]) {
     assert.doesNotMatch(text, /贴地/, "不能用实际仍有大峰值的窗口承诺贴地");
     assert.match(text, /20 s/);
-    assert.match(text, /15\.2°.*12\.5°/);
-    assert.match(text, /8272/);
-    assert.match(text, /57\.6°/, "RMSE 改善不等于峰值也下降");
+    assert.match(text, /22\.5°.*19\.4°/);
+    assert.match(text, /8348/);
+    assert.match(text, /47\.5°/, "RMSE 改善不等于峰值也下降");
+    assert.match(text, /磁修正关/, "六轴门控对照两侧均关闭磁修正");
     assert.match(text, /启动 ramp/, "同一生产条件必须保留启动 ramp");
   }
 });
