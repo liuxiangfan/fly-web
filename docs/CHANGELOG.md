@@ -5,6 +5,13 @@
 >
 > 新增一轮里程碑时：在本文件顶部加一节（倒序），同步 PROJECT-STATE 的当前状态与验证入口。
 
+## 2026-12-15 · v1.0.0 发布验收
+
+- [PR #14](https://github.com/liuxiangfan/fly-web/pull/14) 已合入 `master`，合并提交 `33d71c0d472db51ea697e0b1f1a5490a3ea8d03b`。PR 的 [CI 49543705846](https://github.com/liuxiangfan/fly-web/actions/runs/49543705846) gate、应用 108/108、设备 21/21 与[完整验证 49543705936](https://github.com/liuxiangfan/fly-web/actions/runs/49543705936) 129/129 通过。
+- [生产部署 49547519657](https://github.com/liuxiangfan/fly-web/actions/runs/49547519657) verify、deploy、自动部署后 smoke 与完整套件 129/129 通过；线上构建 `3eacf23ac371-a693b27aef2860a8`、源码摘要 `3eacf23ac371e4b4d35602f46fe96ea1`（161 文件），与合并提交一致。
+- [v1.0.0 Release](https://github.com/liuxiangfan/fly-web/releases/tag/v1.0.0) 已发布。附件为 Windows x64 便携 EXE（111604082 B，SHA-256 `3e00cf25ecbc9dd8548828129b000e29f04512c6fbf43e1e0ec8bcd792a643a1`）与 `SHA256SUMS.txt`；从合并提交干净重建的桌面构建 `3eacf23ac371-52f4f09eaca98187` 通过重启、长日志、四算法读回、22 项数据用途与 9 组模拟 AI 验收。
+- 修正浏览器冒烟与桌面历史探针在慢速环境下的等待时序；本机最终构建隔离复跑应用 108/108、设备 21/21，严格证据绑定通过。首次使用者人工计时、独立干净 Windows、安装卸载、真实硬件、人工读屏、600 s 长稳和真实 AI 增益未验证。
+
 ## 2026-12-15 · v1.0.0 正式版候选（未发布）
 
 - 学习、实验和分析三个工作模式串联九个主题和 12 道练习。可以从教材进入实验，再返回原文，对照 Mahony 单帧手算和 Madgwick β 扫描结果。

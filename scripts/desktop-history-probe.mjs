@@ -67,7 +67,7 @@ async function start(label) {
   own.electron = own.pids.find(p => p.type === "browser")?.id; assert.ok(Number.isSafeInteger(own.electron) && own.electron > 0);
   const parent = execFileSync(join(system, "WindowsPowerShell/v1.0/powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command",
     `$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${own.electron}'; if ($p.CommandLine.Contains($env:PROBE_PROFILE)) { $p.ParentProcessId }`],
-    { env: { ...process.env, PROBE_PROFILE: profile }, encoding: "utf8", windowsHide: true, timeout: 15000 });
+    { env: { ...process.env, PROBE_PROFILE: profile }, encoding: "utf8", windowsHide: true, timeout: 60000 });
   assert.equal(Number(parent.trim()), child.pid, "仅操作本次便携启动器的独立 Electron 子进程");
   page = await (await browser.waitForTarget(t => t.type() === "page" && /^http:\/\/127\.0\.0\.1:\d+\//.test(t.url()))).page();
   const origin = new URL(page.url()).origin; own.app = Number(new URL(origin).port);
@@ -127,9 +127,14 @@ async function handleNative(pid, message, accept) {
         if ($text.Current.Name -cne $env:PROBE_MESSAGE) { continue }
         $button = $items | Where-Object { $_.Current.AutomationId -eq 'CommandButton_${accept ? 1 : 2}' }
         if ($button.Current.IsEnabled -and !$button.Current.IsOffscreen -and $button.Current.Name -in ${accept ? "'确定','OK'" : "'取消','Cancel'"}) {
-          $button.SetFocus()
-          $focused = [Windows.Automation.AutomationElement]::FocusedElement
-          if ($focused.Current.ProcessId -ne [int]$env:PROBE_PID -or $focused.Current.NativeWindowHandle -ne $button.Current.NativeWindowHandle) { throw 'Confirmation lost focus' }
+          $focusedOk = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            $button.SetFocus()
+            Start-Sleep -Milliseconds 50
+            $focused = [Windows.Automation.AutomationElement]::FocusedElement
+            if ($focused.Current.ProcessId -eq [int]$env:PROBE_PID -and $focused.Current.NativeWindowHandle -eq $button.Current.NativeWindowHandle) { $focusedOk = $true; break }
+          }
+          if (-not $focusedOk) { throw 'Confirmation lost focus' }
           (New-Object -ComObject WScript.Shell).SendKeys(' ')
           exit 0
         }
@@ -329,7 +334,9 @@ try {
   for (const ref of [false, true]) {
     const name = ref ? "external.csv" : "no-ref.csv"; phase = `D2 ${name}`;
     const log = { name, info: await upload(name, 101, ref) }; D2.logs.push(log);
-    await click("#btn-pause"); await until(async () => (await site()).replayIdx === 101, "短日志播完"); await click("#btn-pause");
+    if ((await site()).paused) await click("#btn-pause");
+    await until(async () => (await site()).replayIdx === 101, "短日志播完");
+    if (!(await site()).paused) await click("#btn-pause");
     await click("#btn-tuning-open"); await click("#btn-tuning-use-replay", ref ? /替换选参数据/ : undefined);
     log.status = await waitText("#tuning-log-status", ref ? /external\.csv.*含参考列/ : /no-ref\.csv.*无姿态参考/);
     assert.match(log.status, /101 帧.*ms.*°\/s.*m\/s².*μT.*已校准.*不再校准/);
