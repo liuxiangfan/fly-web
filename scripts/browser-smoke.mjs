@@ -909,8 +909,11 @@ try {
     const cursorAfterLeave = document.getElementById("chart-cursor")?.textContent ?? "";
     const cursorVisibleAfterLeave = document.getElementById("chart-cursor")?.classList.contains("hidden") === false;
     const nextEnabled = !button("next")?.disabled && !button("prev")?.disabled;
+    const framesAtEnter = window.attitudeDemo.diagnostics.state()?.reviewFrames ?? 0;
+    const nextDeadline = Date.now() + 8000;
+    while (Date.now() < nextDeadline && (window.attitudeDemo.diagnostics.state()?.reviewFrames ?? 0) <= framesAtEnter) await sleep(50);
     button("next")?.click();
-    await sleep(40);
+    await sleep(20);
     const afterNext = panel?.textContent || "";
     const cursorAfterNext = document.getElementById("chart-cursor")?.textContent ?? "";
     button("prev")?.click();
