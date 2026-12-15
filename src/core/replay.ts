@@ -3,7 +3,7 @@
  *
  * 用途：把一份**录制的原始 IMU 数据**喂回装置做离线回放——不必有硬件，
  * 也可以用自己飞控/别人数据集里的真实噪声来跑五种算法。
- * 与「真实串口」共用同一套回放语义：没有真值，误差曲线以 Mahony 为基准。
+ * 仅完整有效的参考四元数可作为物理误差基准，否则以 Mahony 为基准。
  *
  * 接受的格式（按优先级）：
  *   1. 本装置导出的 CSV 里的原始 IMU 列（`gyro_x_dps` / `accel_x_ms2` / `mag_x_ut` …）
@@ -32,7 +32,7 @@ export interface ReplayFrame {
   gyroValid: boolean;
   /** 该行三轴加速度计是否都有效（无效帧不会进入 frames） */
   accelValid: boolean;
-  /** 可选外部真值姿态（带 truth_qw… 或 q_true_w… 列时） */
+  /** 可选外部参考姿态（完整的 truth_q*、external_ref_q* 或通用真值列） */
   qTrue?: Quat;
 }
 
@@ -46,7 +46,7 @@ export interface ReplayParseResult {
   invalidRows: number;
   /** 单位与时间轴的推断说明（原样显示给用户） */
   notes: string[];
-  /** 是否包含外部真值姿态列 */
+  /** 只有同一组参考四元数在每个有效 IMU 帧都有效时才启用 */
   hasTruth: boolean;
   /**
    * 日志元数据声明的 IMU 列语义：
@@ -59,6 +59,8 @@ export interface ReplayParseResult {
   error?: string;
   /** 是否因 maxRows 上限而未读完文件；true 时调用方不得声称完整消费。 */
   truncated?: boolean;
+  /** 超过上限未解析的数据行数，不含空行、注释和已计入 invalidRows 的坏行。 */
+  discarded?: number;
 }
 
 const G = 9.80665;
@@ -230,25 +232,31 @@ export function parseImuCsv(text: string, maxRows = 200000): ReplayParseResult {
 
   // 建立列映射
   let colRoles: Array<ColSpec | null> = [];
-  /** 外部真值四元数列（truth_qw / q_true_w / ref_qx …） */
-  const truthIdx: Partial<Record<"w" | "x" | "y" | "z", number>> = {};
+  // 只认一组完整、无歧义的物理参考，不能用别组的分量补列。
+  let truthIdx: Partial<Record<keyof Quat, number>> = {};
+  let truthPrefix = "";
   let cols = 0;
   if (headerIdx >= 0) {
     const header = splitRow(lines[headerIdx]);
     cols = header.length;
     colRoles = header.map((h) => classify(h));
+    let ambiguousTruth = false;
     header.forEach((h, i) => {
       const spec = colRoles[i];
       if (spec) mapping[h] = spec.axis ? `${spec.role}.${spec.axis}` : spec.role;
-      const k = normKey(h);
-      const m =
-        /^(?:truth|true|ref|reference)_?q_?([wxyz])$/.exec(k) ??
-        /^q_?(?:truth|true|ref|reference)_?([wxyz])$/.exec(k);
-      if (m) {
-        truthIdx[m[1] as "w" | "x" | "y" | "z"] = i;
-        mapping[h] = `truth.${m[1]}`;
-      }
+      // 精确匹配 external_ref，不能让 mahony_ref 或估计器的 q 进入物理评价。
+      const m = /^((?:truth|true|ref|reference|external_ref)_?q_?|q_?(?:truth|true|ref|reference)_?)([wxyz])$/.exec(normKey(h));
+      if (!m) return;
+      const axis = m[2] as keyof Quat;
+      truthPrefix ||= m[1];
+      if (truthPrefix !== m[1] || truthIdx[axis] !== undefined) ambiguousTruth = true;
+      truthIdx[axis] = i;
     });
+    if (truthPrefix && (ambiguousTruth || Object.keys(truthIdx).length !== 4)) {
+      notes.push("参考四元数列不完整或有歧义，本次不启用外部参考");
+      truthIdx = {};
+    }
+    for (const [axis, i] of Object.entries(truthIdx)) mapping[header[i]] = `truth.${axis}`;
     // 重复/歧义列：同一 role.axis 出现两次时数据归属不可判定，直接报错而不是悄悄覆盖
     const seen = new Map<string, number>();
     colRoles.forEach((spec, i) => {
@@ -316,6 +324,8 @@ export function parseImuCsv(text: string, maxRows = 200000): ReplayParseResult {
       error: "找不到陀螺仪或加速度计列。列名请包含 gyro/accel（或 gx/gy/gz、ax/ay/az），行首是时间列。",
     };
   }
+  // 兼容整组省略末尾三轴磁读数的日志。只少一两格时，无法区分尾列截断和 mx 左移成 qz。
+  const trailingMag = colRoles.slice(-3).every(spec => spec?.role === "mag");
 
   // 逐行取值：关键列缺失/非有限 → 整行拒绝（绝不把坏样本填 0 喂进估计器）
   const frames: ReplayFrame[] = [];
@@ -361,7 +371,8 @@ export function parseImuCsv(text: string, maxRows = 200000): ReplayParseResult {
     const hasMag = mx !== null && my !== null && mz !== null;
     const qw = cellNumber(truthIdx.w), qx = cellNumber(truthIdx.x);
     const qy = cellNumber(truthIdx.y), qz = cellNumber(truthIdx.z);
-    const truthNorm = qw !== null && qx !== null && qy !== null && qz !== null
+    const truthLayoutOk = cells.length === cols || (trailingMag && cells.length === cols - 3);
+    const truthNorm = truthLayoutOk && qw !== null && qx !== null && qy !== null && qz !== null
       ? Math.hypot(qw, qx, qy, qz)
       : NaN;
     // 空真值不得变成 0°；非单位四元数也不在有容差的真值内。
@@ -378,10 +389,11 @@ export function parseImuCsv(text: string, maxRows = 200000): ReplayParseResult {
       ...(truthOk ? { qTrue: qNorm({ w: qw as number, x: qx as number, y: qy as number, z: qz as number }) } : {}),
     });
   }
-  const truncated = frames.length >= maxRows && lines.slice(consumedLine).some(line => {
-    const text = line.trim();
-    return text !== "" && !text.startsWith("#");
-  });
+  let discarded = 0;
+  for (let i = consumedLine; i < lines.length; i++) {
+    const row = lines[i].trim();
+    if (row && !row.startsWith("#")) discarded++;
+  }
   const hasTruth = truthRows > 0 && truthRows === frames.length;
   if (invalidRows > 0) notes.push(`拒绝了 ${invalidRows} 行关键列缺失/非有限样本（不会当成 0 参与解算）`);
   if (truthRows > 0 && !hasTruth) {
@@ -442,7 +454,7 @@ export function parseImuCsv(text: string, maxRows = 200000): ReplayParseResult {
   if (!frames[0].hasMag && !frames.some((f) => f.hasMag)) {
     notes.push("没有磁力计列：MARG 对这组数据无效（偏航将只能靠陀螺积分）");
   }
-  if (hasTruth) notes.push(`检测到外部真值姿态（truth_q*）：${truthRows} 帧可用于物理误差评估（不再以 Mahony 为唯一基准）`);
+  if (hasTruth) notes.push(`检测到外部参考姿态（${truthPrefix}*）：${truthRows} 帧可用于物理误差评估`);
   notes.push(
     imuCalibrated === true
       ? "元数据声明 IMU 列已是**校准后**读数（# imu=calibrated）：回放不再二次应用磁/加计校准"
@@ -454,5 +466,5 @@ export function parseImuCsv(text: string, maxRows = 200000): ReplayParseResult {
     frames.some((f) => Math.hypot(...(role === "gyro" ? f.gyroDps : f.accelMs2)) > 1e-9);
   if (!anyNonZero("accel")) notes.push("加速度计列全是 0：检查列映射或单位");
   if (!anyNonZero("gyro")) notes.push("陀螺仪列全是 0：检查列映射或单位");
-  return { frames, mapping, skipped, invalidRows, hasTruth, imuCalibrated, notes, truncated };
+  return { frames, mapping, skipped, invalidRows, hasTruth, imuCalibrated, notes, discarded, truncated: discarded > 0 };
 }

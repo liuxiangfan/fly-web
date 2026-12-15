@@ -155,8 +155,9 @@ export class ReplayPlayer {
       }
       const item = this.work;
       if (item.remaining > 1e-12 && remainingBudget <= 1e-12) break;
+      // 源帧终点直接取时间轴，避免子步累加误差改变全帧 CSV 的微秒舍入。
       const processed = consume({ ...item.step, first: item.first, remainingSec: item.remaining,
-        budgetSec: remainingBudget, tSec: this.workPlayed + item.remaining });
+        budgetSec: remainingBudget, tSec: this.timelineSec[this.index]! });
       if (processed === null) break;
       if (!Number.isFinite(processed) || processed < 0 || processed > item.remaining + 1e-8 || processed > remainingBudget + 1e-8) {
         throw new Error("回放工作回执超出实际帧/单拍预算");

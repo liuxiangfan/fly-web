@@ -79,6 +79,17 @@ export function restrictWindow(contents, origin, openExternal) {
   });
 }
 
+/** 仅渲染页因未导出的全帧记录阻止离开时触发。Electron 的 preventDefault 在这里表示放行。 */
+export function confirmDiscardOnUnload(window, dialog) {
+  window.webContents.on("will-prevent-unload", event => {
+    const choice = dialog.showMessageBoxSync(window, {
+      type: "warning", message: "还有未导出的全帧 IMU 数据，离开后将丢失。",
+      buttons: ["取消，返回页面", "放弃数据并离开"], defaultId: 0, cancelId: 0, noLink: true,
+    });
+    if (choice === 1) event.preventDefault();
+  });
+}
+
 export function restrictPermissions(session, origin) {
   const allowed = (contents, permission, requestingOrigin) => permission === "clipboard-sanitized-write" &&
     navigationTarget(contents?.getURL(), origin) === "app" && navigationTarget(requestingOrigin, origin) === "app";

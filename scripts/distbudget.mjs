@@ -248,7 +248,7 @@ const tourJs = js.filter((f) => /tour-/.test(f));
 const catalogJs = js.filter((f) => /experiments-/.test(f) || /challenges-/.test(f));
 const comparisonJs = js.filter((f) =>
   /teaching-ui-/.test(f) || /comparison-ui-/.test(f) || /comparison-config-/.test(f) ||
-  /comparison-(panel|view|report)-/.test(f) || /task-strip-/.test(f) || /learning-panel-/.test(f),
+  /comparison-(panel|view|report)-/.test(f) || /task-strip-/.test(f) || /learning-panel-/.test(f) || /workspace-ui-/.test(f),
 );
 const diagnosticsJs = js.filter((f) => /diagnostics-ui-/.test(f));
 const toolsJs = js.filter((f) => /tools-ui-/.test(f));
@@ -261,6 +261,7 @@ const mainJs = js.filter(
     !/experiments-/.test(f) && !/challenges-/.test(f) &&
     !/comparison-(panel|view|report|config)-/.test(f) && !/task-strip-/.test(f) &&
     !/learning-panel-/.test(f) && !/teaching-ui-/.test(f) && !/comparison-ui-/.test(f) && !/diagnostics-ui-/.test(f) &&
+    !/workspace-ui-/.test(f) &&
     !/tools-ui-/.test(f) && !/runner-/.test(f) && !/trace-events-/.test(f) &&
     !/tuning-core-/.test(f) && !/tuning-ui-/.test(f),
 );

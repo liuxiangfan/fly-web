@@ -65,6 +65,8 @@ export interface ImuSample {
   accel: V3;
   /** 磁力计：世界磁场在机体系的投影 + 硬铁/干扰/噪声（μT） */
   mag: V3;
+  /** 回放缺磁列时为 false，零占位不得参与硬铁校准或作为实测值导出。 */
+  hasMag?: boolean;
   /**
    * 各通道自己的采样时刻（秒，与调用方时间轴同源）。
    * 只有经过 `SensorPipeline` 且**真有延迟/带宽/降采样**时才带上；

@@ -31,7 +31,7 @@ export function fmtMeters(v: number): string {
 
 /**
  * 画俯视图。
- * 自动量程跟随最大漂移——小漂移的算法会缩成原点附近一点，这恰恰是要传达的信息：
+ * 自动量程跟随最大水平位移，包含运动学剧本的真值轨迹。
  * 「纯积分跑出屏幕时，卡尔曼几乎还在原点」。想看清早期演化就把量程固定小一点。
  * @param scale "auto" 或固定米数（字符串，与 <select> 的取值一致）
  * @returns 本次使用的量程（米），供调用方显示
@@ -106,7 +106,7 @@ export function drawInsMap(
     ctx.arc(cx + r.east * k, cy - r.north * k, 3.4, 0, Math.PI * 2);
     ctx.fill();
   }
-  // 真值原点（始终在原点）画在最上层
+  // 起点标记。运动学剧本的真值位置会随时间变化。
   ctx.fillStyle = "#e6edf3";
   ctx.beginPath();
   ctx.arc(cx, cy, 2.4, 0, Math.PI * 2);

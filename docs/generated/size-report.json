@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-09T09:35:46.418Z",
-  "sourceCommit": "4f41e8803a92dc06e4575c28ec63718192120b3e",
-  "sourceDigest": "6ca7e7bb3cdc6d7a7ab95e2986d89d87",
-  "distHash": "1fb2c70ab131ac45",
-  "buildId": "6ca7e7bb3cdc-1fb2c70ab131ac45",
+  "generatedAt": "2026-12-15T11:05:40.752Z",
+  "sourceCommit": "2c8a30ff8bcb8ae68bceb78a65f92d1223066a0b",
+  "sourceDigest": "3eacf23ac371e4b4d35602f46fe96ea1",
+  "distHash": "8bd31fa040a5724a",
+  "buildId": "3eacf23ac371-8bd31fa040a5724a",
   "driftProblems": [],
   "note": "体积归因用的是一次**带 sourcemap 的独立重建**（临时目录，测完即删），不修改 dist/；chunk 级 raw/gzip 与 dist/ 同源同配置。",
   "chunks": [
@@ -16,86 +16,100 @@
       "gzip": 121254
     },
     {
-      "name": "index-BtfVLzvZ.js",
-      "file": "assets/index-BtfVLzvZ.js",
+      "name": "index-BZUDDNkp.js",
+      "file": "assets/index-BZUDDNkp.js",
       "kind": "main",
-      "raw": 167903,
-      "gzip": 62943
+      "raw": 174995,
+      "gzip": 66034
     },
     {
-      "name": "teaching-ui-BsBHgnrf.js",
-      "file": "assets/teaching-ui-BsBHgnrf.js",
+      "name": "teaching-ui-DTGhUU_c.js",
+      "file": "assets/teaching-ui-DTGhUU_c.js",
       "kind": "lazy-teaching-ui",
-      "raw": 128931,
-      "gzip": 44382
+      "raw": 116644,
+      "gzip": 40219
     },
     {
-      "name": "worker-core-Mx36WcLF.js",
-      "file": "assets/worker-core-Mx36WcLF.js",
+      "name": "worker-core-Z7mqSwwG.js",
+      "file": "assets/worker-core-Z7mqSwwG.js",
       "kind": "main",
-      "raw": 107249,
-      "gzip": 38198
+      "raw": 104827,
+      "gzip": 37094
     },
     {
-      "name": "diagnostics-ui-BZJqm8f5.js",
-      "file": "assets/diagnostics-ui-BZJqm8f5.js",
+      "name": "diagnostics-ui-BsiS3qNB.js",
+      "file": "assets/diagnostics-ui-BsiS3qNB.js",
       "kind": "lazy-diagnostics-ui",
-      "raw": 55946,
-      "gzip": 18862
+      "raw": 58686,
+      "gzip": 20409
     },
     {
-      "name": "runner-f2eVwCmt.js",
-      "file": "assets/runner-f2eVwCmt.js",
-      "kind": "shared-runner",
-      "raw": 13772,
-      "gzip": 5511
-    },
-    {
-      "name": "tools-ui-cVY24qyj.js",
-      "file": "assets/tools-ui-cVY24qyj.js",
+      "name": "tools-ui-Cwvm6yGs.js",
+      "file": "assets/tools-ui-Cwvm6yGs.js",
       "kind": "lazy-tools-ui",
-      "raw": 9170,
-      "gzip": 4540
+      "raw": 20065,
+      "gzip": 9228
     },
     {
-      "name": "app-shared-BB6Ka-D9.js",
-      "file": "assets/app-shared-BB6Ka-D9.js",
+      "name": "doc-demos-Cv7GQXuf.js",
+      "file": "assets/doc-demos-Cv7GQXuf.js",
+      "kind": "lazy-doc-demos",
+      "raw": 21982,
+      "gzip": 8880
+    },
+    {
+      "name": "runner-Dkfj_w1J.js",
+      "file": "assets/runner-Dkfj_w1J.js",
+      "kind": "shared-runner",
+      "raw": 14086,
+      "gzip": 5642
+    },
+    {
+      "name": "app-shared-BRXd95gr.js",
+      "file": "assets/app-shared-BRXd95gr.js",
       "kind": "shared-app",
-      "raw": 9514,
-      "gzip": 3808
+      "raw": 9995,
+      "gzip": 4030
     },
     {
-      "name": "comparison.worker-ZlEVEruF.js",
-      "file": "assets/comparison.worker-ZlEVEruF.js",
-      "kind": "worker-entry",
-      "raw": 1988,
-      "gzip": 988
-    },
-    {
-      "name": "batch.worker-2afpCkeP.js",
-      "file": "assets/batch.worker-2afpCkeP.js",
-      "kind": "worker-entry",
-      "raw": 1352,
-      "gzip": 677
+      "name": "workspace-ui-3gLNZb16.js",
+      "file": "assets/workspace-ui-3gLNZb16.js",
+      "kind": "lazy-teaching-ui",
+      "raw": 2908,
+      "gzip": 1318
     },
     {
       "name": "sw.js",
       "file": "sw.js",
       "kind": "service-worker",
-      "raw": 1402,
-      "gzip": 661
+      "raw": 2477,
+      "gzip": 991
+    },
+    {
+      "name": "comparison.worker-BH3xm4Gv.js",
+      "file": "assets/comparison.worker-BH3xm4Gv.js",
+      "kind": "worker-entry",
+      "raw": 1988,
+      "gzip": 987
+    },
+    {
+      "name": "batch.worker-CJ07R8kw.js",
+      "file": "assets/batch.worker-CJ07R8kw.js",
+      "kind": "worker-entry",
+      "raw": 1352,
+      "gzip": 677
     }
   ],
   "totals": {
-    "gzipSum": 301824,
-    "rawSum": 980607,
-    "files": 11
+    "gzipSum": 316763,
+    "rawSum": 1013385,
+    "files": 13
   },
   "mainAttribution": {
     "groups": [
       {
         "group": "装配层(main.ts)",
-        "sourceBytes": 381786
+        "sourceBytes": 393894
       },
       {
         "group": "场景渲染",
@@ -103,14 +117,14 @@
       },
       {
         "group": "界面",
-        "sourceBytes": 20419
+        "sourceBytes": 20398
       }
     ],
     "topModules": [
       {
         "module": "main.ts",
         "group": "装配层(main.ts)",
-        "bytes": 381786
+        "bytes": 393894
       },
       {
         "module": "scene/quatview.ts",
@@ -140,7 +154,7 @@
       {
         "module": "ui/ins-view.ts",
         "group": "界面",
-        "bytes": 3986
+        "bytes": 3965
       },
       {
         "module": "ui/formula-copy.ts",

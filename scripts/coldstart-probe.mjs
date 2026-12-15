@@ -65,7 +65,8 @@ try {
   assert.deepEqual(tuningAssets.filter((name) => cold.includes(`/${name}`)), [], "冷启动不得下载调参 chunk");
   const launcher = "#btn-tuning-open";
   assert.equal(await page.$$eval(launcher, buttons => buttons.length), 1, "只保留一个入口");
-  assert.equal(await page.$eval(launcher, button => button.previousElementSibling?.matches(".panel-tools") && !button.closest(".panel-section")), true);
+  assert.equal(await page.$eval(launcher, button => button.matches("#panel > .panel-tools ~ .workspace-switch ~ #btn-tuning-open") && !button.closest(".panel-section")), true,
+    "调参入口应在工具栏与工作模式栏之后，独立于可折叠分区");
   for (const view of ["gimbal", "quat", "attitude"]) {
     await page.click(`#view-seg [data-view=${view}]`);
     await page.waitForFunction(expected => document.body.dataset.view === expected, {}, view);
@@ -73,6 +74,7 @@ try {
   }
   await page.click("#panel-expand-all");
   await page.click("#panel-collapse-all");
+  assert.equal(await page.$eval(launcher, button => button.checkVisibility() && !button.disabled), true, "全部收起后调参入口仍可用");
   assert.deepEqual(tuningAssets.filter(name => requests.includes(`/${name}`)), [], "切视图与手风琴操作不得加载调参");
   mkdirSync(shotDir, { recursive: true });
   await page.screenshot({ path: `${shotDir}/launcher.png`, fullPage: false });

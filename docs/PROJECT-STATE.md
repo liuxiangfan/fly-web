@@ -2,15 +2,172 @@
 
 <!-- current:begin -->
 
-> **v0.6.0 便携首发准备（2026-12-09）**：公开分发仅 Windows x64 便携 EXE 和 SHA-256；安装包不发布。发布前补强两处边界：回环 AI API 校验应用窗口授权，换服务地址时不默认沿用旧 Key。修复源码 `356518183a2767be80a0f1fd534b29cf`（155文件），网页 `356518183a27-1fb2c70ab131ac45`，桌面 `356518183a27-d3a94a22884dc14b`。基础门禁、双构建、预算19/19、教材复算和严格证据绑定通过；本地新便携包9/9、同ASAR解包版26/26，16张截图逐张复核、145/145命中点通过。末尾空白清理后的待提交源码 `6ca7e7bb3cdc6d7a7ab95e2986d89d87`，82个功能前端文件逐字节一致，基础门禁及严格绑定重验通过。未上传任何包；最终便携包须从精确发布提交重建、复验并回核下载。旧候选、原件及限制见[桌面计划§5.7](DESKTOP-TUNING-PLAN.md#57-便携首发与凭据复核2026-12-09)。
+> **v1.0.0 正式版候选（2026-12-15，未发布）**：本地分支 `release/v1.0.0`，基于 `v0.6.0`（[PR #13](https://github.com/liuxiangfan/fly-web/pull/13)，`2c8a30ff8bcb8ae68bceb78a65f92d1223066a0b`）。项目及锁文件根版本已统一为 `1.0.0`，依赖未变。网页 `3eacf23ac371-8bd31fa040a5724a` 与桌面 `3eacf23ac371-56538ee08b55b4fa` 通过双端隔离，基础检查 155 项、网页冒烟 129/129、预算 19 项、教材复算 5 条、严格证据校验、桌面宿主 32 项和 Windows x64 打包检查通过。便携版通过重启、长日志、四算法读回、22 项数据用途检查和 9 组模拟 AI 测试。详见 [v1.0.0 本地候选](VERIFICATION-EVIDENCE.md#v100-本地候选)。未提交、推送、部署或发布。公开桌面附件仅限从正式提交重建并复验的便携 EXE 与 `SHA256SUMS.txt`。
+>
+> **版本统一前的验收（2026-12-15）** 已完成桌面自学计划 A～E 共 25 项（8 + 5 + 4 + 4 + 4），以及最终审查 35 项修复和交叉复核。网页 `7c9891cc4064-8bd31fa040a5724a` 与桌面 `7c9891cc4064-56538ee08b55b4fa` 来自同一份源码。基础检查 155 项、网页冒烟 129/129、19 项预算、5 条教材复算、严格证据校验及桌面宿主 32 项通过。取消下载后保留全帧记录，暂存满 30000 帧后可恢复采集。Windows x64 便携版通过历史重启、长日志、四算法应用读回与 22 项用途登记验证。B1、E1、E3 按项目所有者决定完成。首次使用者人工计时、独立干净 Windows 和安装卸载未执行。未重跑 600 s 长稳、真实硬件或读屏，未提交、推送、部署或发布。详见[最终审查修复回归](VERIFICATION-EVIDENCE.md#最终审查修复回归)与[阶段 D、E 原始回执](SELF-STUDY-ROADMAP.md#阶段-d-回执)。
 
-> **v0.6.0 本地候选（2026-12-09，已打包、未发布）**：只统一项目／锁文件版本，不改依赖和产品功能。源码 `ee588b2112dd87c605e5685e8df19bcb`（155文件），网页 `ee588b2112dd-1fb2c70ab131ac45`，桌面 `ee588b2112dd-d3a94a22884dc14b`。基础门禁、双构建、预算19/19、独立体积报告及严格证据绑定均通过。Windows x64 便携包和 NSIS 安装包已生成；包内及 Windows 版本资源一致，50项包清单、SHA-256 独立复算及 `latest.yml` 一致性检查通过。旧前端功能文件及48项归档内容逐字节不变；旧包完整归档，上一轮9/9便携运行验收保留原身份，不算本轮新 EXE 的运行验收。当前包路径、哈希与结果见[桌面计划§5.6](DESKTOP-TUNING-PLAN.md#56-v060-本地候选打包2026-12-09)。仅完成第1项；未启动新包或执行安装／卸载，未提交、推送、部署或发布。
+## 一句话
 
-> **命名服务扩展与便携版复验（2026-12-09，本地通过、未发布）**：桌面端已支持命名服务的新增／改名／删除／切换、每组常用模型及手填。配置和 Key 用系统加密保存在 `userData/ai-profiles.enc`；Key 不回传、不写浏览器存储或报告，成功落盘后才更新内存，切换撤销旧确认，重启不恢复测试通过状态。密文读写同限512 KiB；存储失败不降级明文、不覆盖损坏原件。未加入自动模型查询或 JSON 批量导入。源码 `8c15a41fdf79237895d8db3a7ef0554e`（155文件），网页 `8c15a41fdf79-1fb2c70ab131ac45`，桌面 `8c15a41fdf79-d3a94a22884dc14b`。本轮只修探针：以宿主侧读真实状态取代依赖渲染帧的等待。基础门禁、双构建、预算19/19及严格证据绑定通过；两份新包的 ASAR 与上轮逐字节一致、50 项归档清单校验通过。新便携版完整流程9/9（ESKF 12网格、模拟401恢复、4个AI候选本地复算、8种子留出、应用读回、报告下载／只读导入），10张截图逐张复核、50/50命中点，无非预期控制台错误或页面异常，正常退出及3个端口释放。上轮网页app108/108、同ASAR解包版加密生命周期25/25，未重复执行。两包路径、哈希及旧失败见[桌面计划§5.5](DESKTOP-TUNING-PLAN.md#55-便携版探针与重新打包复验2026-12-09)。NSIS安装／卸载、干净机器及真实模型增益未新增验证；未提交、推送或发布。
+用于桌面自学的四元数姿态解算软件：在同一套工具中阅读推导，对照五种算法的数值与 3D 姿态，并用仿真或离线数据复算。
 
-> **发布前本地审查（2026-12-08，未推送）**：修复两处检查接线缺口：CI gate／部署verify增加桌面构建与双目标边界检查，标准契约链加入包反例，`desktop:pack` 自动调用包内容检查。源码更新为 `453652464e3b18da7407de72b9f345be`（154文件），网页 `453652464e3b-1fb2c70ab131ac45`、桌面 `453652464e3b-975288cc1d34ad88`。`tsc → check → build → budget`、双构建、教材复算、体积独立重建及严格绑定通过，预算19/19、网页JS gzip仍301,824 B。首次标准打包因Electron下载600000ms超时退出1，复用本地已校验运行时后两包生成及内容检查通过。独立比较89文件，仅两份溯源JSON变化，87个产品文件字节一致；本轮未重复浏览器／生命周期验收，下段原运行记录保留384e58…身份。当前同名包的路径／新哈希见[桌面计划§5.3](DESKTOP-TUNING-PLAN.md#53-发布前本地审查2026-12-08)，日志 `D:/test-artifacts/quaternion-attitude/contracts/desktop-review-1Rg6dB/`。本机无可用Windows Sandbox，安装器交互、干净机器等边界不变；未提交、推送或触发远端CI。多组命名服务配置与模型切换仅评估体积，待用户决定是否实现。
+- 网页演示：<https://fly_web.070616.xyz>。
+- 坐标：世界 NED、机体 FRD，四元数 `q` 为机体系→世界系；显示 X=北、Y=上、Z=东。
+- 技术栈：Vite + TypeScript（无框架）+ Three.js；KaTeX 字体；手写 Canvas 图表。
+- **平台范围**：网页保留仿真、教材、手动调参和原有对照／批量实验；包含 AI 的调参工作台仅在 Windows x64 桌面版提供。真机不在桌面版验收范围内。
 
-> **桌面独占调参工作台（2026-12-08，本地交付完成、未发布）**：整个调参工作台已限定于 Windows 桌面构建，网页版保留仿真、自学、手动调参与原有对照／批量实验。源码 `384e58b0d6e523e30b9ab541a350e256`（154 文件），网页 `384e58b0d6e5-1fb2c70ab131ac45`，桌面 `384e58b0d6e5-975288cc1d34ad88`。`tsc → check → build → budget`、双构建、教材复算、体积独立重建及严格绑定全部通过；预算 19/19，网页 JS gzip 301,824 B。最终网页应用冒烟 108/108（本轮未跑 devices 分片），便携 exe 的 9 组调参流程与同 ASAR 解包版 exe 的 9 组生命周期检查通过。10 张最终截图已由接管主代理逐张 Read，补充复核记录为 `contracts/desktop-closeout-bfOs44/visual-review.json`，原摘要的 pending 保留；10 次目标全矩形／五点命中通过，长表格与说明仍需滚动。正常与非预期 console error/pageerror 0，模拟 401 和导航拒绝日志单列。修复 Electron 特殊空白页导航并保留同源 Blob 报告下载；同 profile 重启配置清空、退出端口释放、Node 隔离通过。portable／NSIS x64 两包与解包版的 ASAR 一致，归档内49项文件清单已核对（48文件逐字节绑定，另核 package 入口和版本）；推荐直接运行 `release-desktop/Quaternion-Attitude-0.2.0-win-x64-portable.exe`，包名版本沿用 package 元数据。NSIS 安装器交互、独立干净机器、签名信誉、真实模型增益、实物和长稳未新增验证。计划、绝对路径、包哈希和过程失败见 [桌面计划 §5](DESKTOP-TUNING-PLAN.md#5-执行登记)；原始日志在 `contracts/desktop-handover-068Zp9/`，桌面截图在 `visual/desktop-smoke-vcHxU9/`，生命周期在 `contracts/desktop-lifecycle-RuJEh7/`（均位于 D:/test-artifacts/quaternion-attitude）。尚未提交、推送或部署，线上仍为下述既有版本。
+## 当前机器口径
+
+<!-- baseline: bc95b96db048ef13e5952ee76200e911331368c8 -->
+<!-- 基线口径：上一行是本轮 CI 证据（run 42384961739 的 head）的提交；本机长稳/视觉/性能报告采集于 e9b1edd，两者产品源码摘要同为 2bb7ea30（其间只有 scripts 与文档改动），所以证据仍然有效。 -->
+<!-- counts: experiments=19 demos=8 selftest=126 smoke=129 docpages=15 -->
+<!-- verify: check=155 contracts=yes status=yes smoke=129 budget=19 evidence=yes -->
+数值自检 126 + 场景几何 10 + HTML 契约 15 + 文档基准 4
+
+- `npm run check` = selftest（126）+ scenecheck（10）+ htmlcheck（15）+ doccheck（4），共 **155 项**；随后执行 contracts、statuscheck 与 evidencecheck。
+- `contracts` 链（每个文件都是独立反例集）：time / schema / doc-search / formula-copy / archive-ui / lifecycle / worker / comparison（配置、报告、Worker、UI）/ 参数任务 / 学习活动 / 事件与可观性 / 回看与 ESKF / 估计器诊断 / trace / catalog，以及 node:test 的 soak / evidence（含测试现场归属）/ smoke-verdict / status / budget 契约。
+- `npm run budget` = **19 项**产物预算；判定在 `scripts/budget-core.mjs`，报告名义上限／有效门槛／剩余／基线增量。
+- 浏览器冒烟声明 **129 项**（app 108 + devices 21）；驱动器比对的是**完整集合**（清单 `scripts/smoke-manifest.json`，由契约测试守着不漂移），不是 PASS 行数。
+
+## 验证流程
+
+代码修改后的验证顺序：
+
+```bash
+npx tsc --noEmit
+npm run check
+npm run build
+npm run budget
+npx tsx scripts/doccheck.ts --recompute
+node scripts/evidencecheck.mjs --require-source --require-build   # 严格验收：源码 + 产物 + 被服务产物身份
+```
+
+需要浏览器验证时，源码或入口 HTML 改变后必须重建并强刷；预览统一 4173 端口。
+
+### 测试现场与磁盘归属（2026-11-19）
+
+- 本项目管理得住的浏览器 profile、临时构建与下载产物，默认全部落在 `D:/test-artifacts/quaternion-attitude`，
+  按用途分目录：`smoke/`、`soak/`、`evidence-contract/`、`build-probes/`、`perf/`、`visual/`、
+  `postdeploy/`、`screenshots/`、`ci-downloads/`、`hw-soak/`。
+- 唯一入口是 `scripts/test-artifacts.mjs`：`testArtifactRoot(kind)` 建根、`testArtifactTempDir(kind, prefix)`
+  每任务 `mkdtemp` 独立目录、`cleanupArtifactDir(dir)` 尽力清理（Windows 文件占用时只告警，不改变结论）。
+  不修改全局 `TEMP`，不共享浏览器 profile。
+- 覆盖范围：浏览器冒烟（`SMOKE_PROFILE` 可显式覆盖）、batch/reconnect/teaching 长稳、证据契约夹具、
+  体积归因重建、CI 产物下载、性能/视觉/探针/截图/部署后 smoke。`hw-soak` 的 profile 为保留原生设备
+  授权而**故意不自动删除**，但位置同样在 D 盘。
+- 进程生命周期：冒烟达到 10 个标签页会主动重建浏览器，重建时**旧 profile 也删除**；失败候选浏览器的
+  profile 在候选尝试结束后延迟补删；Chrome 优先于 Edge（本机 Edge 启动失败会晚一步 relaunch 并重建
+  profile，清理后仍可能留下目录）。2026-11-19 实测：app 97/97、devices 20/20 后 D 盘 `smoke/` 为空、
+  无残留浏览器进程；20 s 长稳与教学负载后 `soak/` 为空；`size:report` 重建后 `build-probes/` 为空。
+- `QUAT_TEST_ARTIFACT_ROOT` 只改变根位置，不改变「每任务独立目录 + 收尾清理」；D 盘不可写时脚本直接失败，
+  不会静默回退到 C 盘。清理前先确认没有运行中的浏览器或长稳进程。
+- **异常残留自动清理**：`testArtifactRoot()` 每进程最多触发一次 `pruneTestArtifacts()`，默认只删白名单 kind 下
+  超过 24 h 且未被浏览器占用的单任务目录；`QUAT_TEST_ARTIFACT_MAX_AGE_MS<=0` 可关闭。新目录、活跃目录或
+  占用查询失败的目录全部跳过；`_migrated-c-temp/`、`_ops/`、`hw-soak/` 永不在自动清理范围。
+  模型对这些临时任务目录的自主删除授权与完整保留清单见根目录 `AGENTS.md`。
+- **迁移归档已删除**：C 盘旧测试现场共成功迁出 766 个目录；24 个 smoke profile 与 2 个 Puppeteer 默认
+  profile 因仍被旧浏览器占用而跳过。`_migrated-c-temp/` 中约 **19.3 GiB** 的可再生测试现场经所有者授权后
+  已于 2026-11-19 删除，D 盘可用空间由 **61 GB 增至 81 GB**；`_ops/` 仅保留几十 KiB 的迁移/盘点报告。
+  完整实施回执见 [`TEACHING-REVIEW-FOURTH-2026-11-18.md`](TEACHING-REVIEW-FOURTH-2026-11-18.md) 第 7 节。
+- 边界：浏览器安装目录、npm/Node 全局缓存、其他工具的私有临时目录不归本项目控制，因此不承诺迁到 D 盘；
+  全局 `TEMP` 环境变量也没有改。项目内的 `dist/`、`docs/generated/`、`screenshots/` 本来就在 D 盘工作区。
+
+```bash
+# 驱动器自行启动／停止预览；不要同时占用同一个端口
+node scripts/ci-run-smoke.mjs --shard=both --runs=1
+# 或先在独立终端运行 npm run preview，再执行 npm run smoke
+```
+
+UI 变化还需截图与控制台检查。页面缩放、纯文字放大与读屏是**三套不同的验收项**（见 [`ACCESSIBILITY-ACCEPTANCE.md`](ACCESSIBILITY-ACCEPTANCE.md)），不能用 DPR 变化互相替代。
+
+## 架构速览
+
+| 文件 | 职责 |
+|---|---|
+| `src/core/quat.ts` | Hamilton 四元数、指数积分、Euler／轴角／Slerp、旋转与矩阵 |
+| `src/core/world.ts` / `imu.ts` / `scenarios.ts` | 真值世界、IMU 误差模型与机动剧本 |
+| `src/estimators/index.ts` | 五算法统一接口与遥测（修正项遥测见 SW-02） |
+| `src/core/solve-loop.ts` | UI／runner／Worker 共享解算抽帧、FIFO 分拍、粗对准与校准链 |
+| `src/core/runner.ts` | 无 DOM 单种子、trace、**异步出口（片预算 + shouldCancel）**、批量统计与取消内核 |
+| `src/core/runner-ui.ts` / `ui/learning-panel-ui.ts` | 生产动态入口的具名适配层；测试 helper 保留原模块，Worker 不反向引用 UI |
+| `src/scene/orbit-controls.ts` | 教学视图轻量轨道控制器：旋转、平移、滚轮、捏合、阻尼、边界与 dispose；独立 6 项契约 |
+| `src/core/replay*.ts` / `truth-track.ts` | CSV 解析（显式时间单位）、有效时间轴、背压播放与真值插值 |
+| `src/core/experiment-config.ts` / `experiment-archive.ts` | 配置 schema、迁移、规范化与档案解析（同一份白名单） |
+| `src/core/archive-ui.ts` | 档案控件写入计划、量化（网格内夹取）与预测读回 |
+| `src/core/csv-export.ts` | 不读 DOM／活状态的记录快照纯序列化；全帧源 IMU 保留缺磁标记，有完整参考时附四元数，导出列序与六位小数格式固定；装配与下载仍在 main |
+| `src/core/transport-session.ts` / `reconnect.ts` | API 会话所有权、隔离队列、释放与重试策略 |
+| `src/ui/doc-search.ts` | **文档全文搜索纯函数**（索引/打分/片段/转义/键盘移动） |
+| `src/ui/learning-panel.ts` / `learning-store.ts` | 预测、复算和反馈。网页按活动保存完成标记与笔记，记录上次所选题目。桌面端限本次会话 |
+| `src/ui/mahony-frame-worked.ts` | 在回看帧上对照消费输入、门控、P/I、积分结果与同帧参考 |
+| `src/ui/telemetry-diagnostics.ts` | **C/D 诊断服务**：按需挂载可观性/事件/回看/ESKF 面板，管理回看帧与单步采集开关 |
+| `src/core/event-recorder.ts` / `event-timeline.ts` | 观测边沿归并、有界事件时间轴与 runId 隔离 |
+| `src/core/observability.ts` | 分轴误差与观测状态解释（只读遥测，不下系统级结论） |
+| `src/core/review-buffer.ts` | 有界回看帧缓冲、真值/消费输入/遥测快照与容量隔离 |
+| `src/main.ts` | DOM／Three.js 装配层；仍承担批量、校准、档案、导出等流程，待继续拆分 |
+| `src/workers/batch.worker.ts` | 批量评测 Worker、心跳与协作取消 |
+| `src/core/tuning-worker.ts` / `src/workers/tuning.worker.ts` | 按需调参执行器与薄入口；显式安装时创建独立任务/留出/AI 轮次状态，导入无副作用 |
+| `scripts/build-provenance.mjs` / `served-build.mjs` | 构建溯源与"被服务产物身份 + 采集漂移"核对 |
+| `scripts/smoke-manifest.mjs` / `smoke-verdict.mjs` / `ci-registration.mjs` | 冒烟完整集合清单、统一判定与 CI 登记判定（纯函数） |
+| `scripts/budget-core.mjs` / `distbudget.mjs` | 预算纯函数判定（有效门槛/剩余/基线增量）与测量报告 |
+| `scripts/evidence-report.mjs` / `evidencecheck.mjs` | 按类型解析报告正文、索引与正文/构建/被服务产物交叉校验 |
+| `scripts/size-report.mjs` / `perf-report.mjs` | 体积归因（sourcemap）与真实页面性能实测 |
+| `scripts/*contract*` | 时间、schema、文档搜索、生命周期、worker、trace、soak、evidence、smoke 判定、status、budget 反例 |
+| `scripts/browser-smoke.mjs` | 浏览器端到端检查（app/devices 分片，结构化结果 + 完整集合比对） |
+
+## 关键约定
+
+- `SolveLoop` 是调度语义的唯一来源，禁止再写第二套抽帧／粗对准。
+- 回放必须背压、不得丢源帧；实时入口拒绝／丢弃要可观测。
+- CSV 是源 IMU 行日志，不是 solve trace；逐子步对齐用 trace 契约。
+- `ExperimentArchive.restore = "config-only"` 不恢复曲线、当前时刻和运行快照。
+- parser 接受的对象必须安全渲染、应用、深拷贝和再导出；失败返回值与异常边界必须清楚。
+- 任何旧 session、通知或批量任务均不得污染／关闭新会话，不能用计数归零替代真实释放。
+- **证据不许"贴摘要"**：报告正文、索引、源码摘要、产物摘要与被服务产物身份五者必须能互相核对；
+  源码或产物一变，旧证据就整次作废（`evidencecheck --require-source --require-build`）。
+- 基准数字来自 `docs/generated/benchmarks.json`；正文数字块由生成器渲染，禁止手改。
+- `.zcodeignore` 是本地工具文件：禁止修改、提交或删除。
+
+## 文档入口
+
+- [桌面自学与姿态解算实验平台工程计划](SELF-STUDY-ROADMAP.md)列出五个建议阶段及逐项回执。五个阶段已完成。B1、E1、E3 的完成依据和未测范围见[阶段 B 回执](SELF-STUDY-ROADMAP.md#阶段-b-回执)和[阶段 E 回执](SELF-STUDY-ROADMAP.md#阶段-e-回执)。
+
+### 使用与验证
+
+- [Windows 桌面调参与交付](DESKTOP-TUNING.md)：架构、可运行包与各候选的验收边界。
+- [AI 调参数值约束](AI-TUNING-PLAN.md)：四算法、数据用途与留出规则；阶段 4 真机未实施。
+- [AI 改进与验收记录](AI-TUNING-IMPROVEMENT-PLAN.md)：v0.5.x 行为整改与实测。
+- [验证证据](VERIFICATION-EVIDENCE.md)与[可访问性验收](ACCESSIBILITY-ACCEPTANCE.md)：验证范围、证据索引与未测项。
+
+### 规格与历史
+
+- [变更日志](CHANGELOG.md)与[质量复核历史](QUALITY-AUDIT-HISTORY.md)：发布、决策、历次复核与原文索引。
+- [软件路线图](ROADMAP.md)、[软件改进方案](SOFTWARE-IMPROVEMENT-PLAN.md)与[性能优化方案](WINDOWS-PERFORMANCE-OPTIMIZATION-PLAN.md)：早期工单、实施方法与实测。
+- [教学交互规格](TEACHING-INTERACTION-EXPANSION-PLAN.md)、[C/D 接线决策](CHANGELOG.md#2026-11-16--cd-接线-p2一次性有归因调线并接线完成)与[教学缺陷整改](TEACHING-FIX-PLAN.md)：教学产品行为、体积取舍与反例。
+- 教学复核：[第二次](TEACHING-REVIEW-2026-11-17.md) · [第三次](TEACHING-REVIEW-2026-11-18.md) · [第四次](TEACHING-REVIEW-FOURTH-2026-11-18.md) · [第五次](TEACHING-REVIEW-FIFTH-2026-11-19.md)。
+- [研究笔记](RESEARCH-NOTES.md)：外部资料与公式摘录。
+
+<!-- current:end -->
+
+<!-- history:begin 历史细节由 QUALITY-AUDIT-HISTORY 与 CHANGELOG 承载 -->
+
+## 历史说明
+
+旧轮次报告、满分自评与路线图结论是历史记录，不再视为当前承诺。后续复核已经发现新的内部反例，软件结论以本页、质量复核历史索引与软件实施方案为准。
+
+以下阶段快照保留当时的构建身份、门禁数字和未验范围，不作为当前合并提交的验收。同一阶段的详细实验与发布记录见[变更日志](CHANGELOG.md)。
+
+## 桌面工作台合并前快照
+
+> **v0.6.0 便携首发准备（2026-12-09）**：公开分发仅 Windows x64 便携 EXE 和 SHA-256；安装包不发布。发布前补强两处边界：回环 AI API 校验应用窗口授权，换服务地址时不默认沿用旧 Key。修复源码 `356518183a2767be80a0f1fd534b29cf`（155文件），网页 `356518183a27-1fb2c70ab131ac45`，桌面 `356518183a27-d3a94a22884dc14b`。基础门禁、双构建、预算19/19、教材复算和严格证据绑定通过；本地新便携包9/9、同ASAR解包版26/26，16张截图逐张复核、145/145命中点通过。末尾空白清理后的待提交源码 `6ca7e7bb3cdc6d7a7ab95e2986d89d87`，82个功能前端文件逐字节一致，基础门禁及严格绑定重验通过。未上传任何包；最终便携包须从精确发布提交重建、复验并回核下载。旧候选、原件及限制见[桌面工作台§5.7](DESKTOP-TUNING.md#57-便携首发与凭据复核2026-12-09)。
+
+> **v0.6.0 本地候选（2026-12-09，已打包、未发布）**：只统一项目／锁文件版本，不改依赖和产品功能。源码 `ee588b2112dd87c605e5685e8df19bcb`（155文件），网页 `ee588b2112dd-1fb2c70ab131ac45`，桌面 `ee588b2112dd-d3a94a22884dc14b`。基础门禁、双构建、预算19/19、独立体积报告及严格证据绑定均通过。Windows x64 便携包和 NSIS 安装包已生成；包内及 Windows 版本资源一致，50项包清单、SHA-256 独立复算及 `latest.yml` 一致性检查通过。旧前端功能文件及48项归档内容逐字节不变；旧包完整归档，上一轮9/9便携运行验收保留原身份，不算本轮新 EXE 的运行验收。当前包路径、哈希与结果见[桌面工作台§5.6](DESKTOP-TUNING.md#56-v060-本地候选打包2026-12-09)。仅完成第1项；未启动新包或执行安装／卸载，未提交、推送、部署或发布。
+
+> **命名服务扩展与便携版复验（2026-12-09，本地通过、未发布）**：桌面端已支持命名服务的新增／改名／删除／切换、每组常用模型及手填。配置和 Key 用系统加密保存在 `userData/ai-profiles.enc`；Key 不回传、不写浏览器存储或报告，成功落盘后才更新内存，切换撤销旧确认，重启不恢复测试通过状态。密文读写同限512 KiB；存储失败不降级明文、不覆盖损坏原件。未加入自动模型查询或 JSON 批量导入。源码 `8c15a41fdf79237895d8db3a7ef0554e`（155文件），网页 `8c15a41fdf79-1fb2c70ab131ac45`，桌面 `8c15a41fdf79-d3a94a22884dc14b`。本轮只修探针：以宿主侧读真实状态取代依赖渲染帧的等待。基础门禁、双构建、预算19/19及严格证据绑定通过；两份新包的 ASAR 与上轮逐字节一致、50 项归档清单校验通过。新便携版完整流程9/9（ESKF 12网格、模拟401恢复、4个AI候选本地复算、8种子留出、应用读回、报告下载／只读导入），10张截图逐张复核、50/50命中点，无非预期控制台错误或页面异常，正常退出及3个端口释放。上轮网页app108/108、同ASAR解包版加密生命周期25/25，未重复执行。两包路径、哈希及旧失败见[桌面工作台§5.5](DESKTOP-TUNING.md#55-便携版探针与重新打包复验2026-12-09)。NSIS安装／卸载、干净机器及真实模型增益未新增验证；未提交、推送或发布。
+
+> **发布前本地审查（2026-12-08，未推送）**：修复两处检查接线缺口：CI gate／部署verify增加桌面构建与双目标边界检查，标准契约链加入包反例，`desktop:pack` 自动调用包内容检查。源码更新为 `453652464e3b18da7407de72b9f345be`（154文件），网页 `453652464e3b-1fb2c70ab131ac45`、桌面 `453652464e3b-975288cc1d34ad88`。`tsc → check → build → budget`、双构建、教材复算、体积独立重建及严格绑定通过，预算19/19、网页JS gzip仍301,824 B。首次标准打包因Electron下载600000ms超时退出1，复用本地已校验运行时后两包生成及内容检查通过。独立比较89文件，仅两份溯源JSON变化，87个产品文件字节一致；本轮未重复浏览器／生命周期验收，下段原运行记录保留384e58…身份。当前同名包的路径／新哈希见[桌面工作台§5.3](DESKTOP-TUNING.md#53-发布前本地审查2026-12-08)，日志 `D:/test-artifacts/quaternion-attitude/contracts/desktop-review-1Rg6dB/`。本机无可用Windows Sandbox，安装器交互、干净机器等边界不变；未提交、推送或触发远端CI。多组命名服务配置与模型切换仅评估体积，待用户决定是否实现。
+
+> **桌面独占调参工作台（2026-12-08，本地交付完成、未发布）**：整个调参工作台已限定于 Windows 桌面构建，网页版保留仿真、自学、手动调参与原有对照／批量实验。源码 `384e58b0d6e523e30b9ab541a350e256`（154 文件），网页 `384e58b0d6e5-1fb2c70ab131ac45`，桌面 `384e58b0d6e5-975288cc1d34ad88`。`tsc → check → build → budget`、双构建、教材复算、体积独立重建及严格绑定全部通过；预算 19/19，网页 JS gzip 301,824 B。最终网页应用冒烟 108/108（本轮未跑 devices 分片），便携 exe 的 9 组调参流程与同 ASAR 解包版 exe 的 9 组生命周期检查通过。10 张最终截图已由接管主代理逐张 Read，补充复核记录为 `contracts/desktop-closeout-bfOs44/visual-review.json`，原摘要的 pending 保留；10 次目标全矩形／五点命中通过，长表格与说明仍需滚动。正常与非预期 console error/pageerror 0，模拟 401 和导航拒绝日志单列。修复 Electron 特殊空白页导航并保留同源 Blob 报告下载；同 profile 重启配置清空、退出端口释放、Node 隔离通过。portable／NSIS x64 两包与解包版的 ASAR 一致，归档内49项文件清单已核对（48文件逐字节绑定，另核 package 入口和版本）；推荐直接运行 `release-desktop/Quaternion-Attitude-0.2.0-win-x64-portable.exe`，包名版本沿用 package 元数据。NSIS 安装器交互、独立干净机器、签名信誉、真实模型增益、实物和长稳未新增验证。计划、绝对路径、包哈希和过程失败见 [桌面工作台 §5](DESKTOP-TUNING.md#5-执行登记)；原始日志在 `contracts/desktop-handover-068Zp9/`，桌面截图在 `visual/desktop-smoke-vcHxU9/`，生命周期在 `contracts/desktop-lifecycle-RuJEh7/`（均位于 D:/test-artifacts/quaternion-attitude）。尚未提交、推送或部署，线上仍为下述既有版本。
+
+## v0.5.x 与早期阶段快照
 
 > **v0.5.2 发布（2026-12-07）**：报告复盘扩展、体积回收与真实服务补验已由 [PR #12](https://github.com/liuxiangfan/fly-web/pull/12) 合入 `master`，合并提交 `cd83ae71f039a96d7ff4572c060a3d88d807394d`。PR 的 [CI](https://github.com/liuxiangfan/fly-web/actions/runs/47814872313) gate、app108/108、devices21/21 与[完整套件](https://github.com/liuxiangfan/fly-web/actions/runs/47814872388) 129/129 通过；[生产部署](https://github.com/liuxiangfan/fly-web/actions/runs/47818889927) verify、deploy、部署后 smoke 与完整套件均通过。线上 `/build-provenance.json` 为 buildId `3a5dd2152429-81ac753b167e64fb`、源码摘要 `3a5dd2152429e17481b65af567371f6e`（148文件）、提交 `cd83ae71f039`；下载原件确认完整集合、0FAIL/0跳过/0重复且身份一致。发布结论仍为 AI 未必胜过本地策略；实采日志、真机与长稳未新增验证。
 >
@@ -50,33 +207,17 @@
 >
 > **稳健性范围**：8 工况共 524 次运行或离线对照，5/5 通过相对验收规则；留出工况等权稳态 RMSE 改善 `0.492362°`，恒加速和协调转弯仍各为 `0/8` 入带，不能据相对通过宣称绝对精度达标。六份旧长稳/性能/视觉/五轮冒烟报告已标历史，保留原件；本轮未重跑全量冒烟或长稳，未接真机、未提交、未推送、未部署。上一已验收的 ESKF 本地 v1 构建为 `29a999eccdb0-50b12bb7b832834d`，仅作历史，详见 [变更日志](CHANGELOG.md)。
 >
-> **历史 · 教学交互分支（2026-11-16）**。阶段 A（单变量对照、任务条、参数反馈）与阶段 B（预测练习）已接入。C/D 已按 `CD-WIRING-DECISION-PLAN.md` 完成 P1 实测失败 → 所有者选择 **P2** → 一次性有归因调线（全部 JS 325、教学 chunk 144、总产物 2250 KiB）并正式接线。四个诊断面板在打开「玻璃盒」分区时按需创建；回看与 ESKF 采集各有显式开关；同时保留通用结构修复：共享转义、`worker-core` 统一（修复 Worker 反向引用教学 UI）、懒加载 chunk 不再首屏预加载。
+> **历史 · 教学交互分支（2026-11-16）**。阶段 A（单变量对照、任务条、参数反馈）与阶段 B（预测练习）已接入。C/D 在 [P1 实测失败](CHANGELOG.md#2026-11-16--cd-接线-p1实测失败并撤回)后，由所有者选择 [P2 一次性有归因调线](CHANGELOG.md#2026-11-16--cd-接线-p2一次性有归因调线并接线完成)（全部 JS 325、教学 chunk 144、总产物 2255 KiB）并正式接线。四个诊断面板在打开「玻璃盒」分区时按需创建；回看与 ESKF 采集各有显式开关；同时保留通用结构修复：共享转义、`worker-core` 统一（修复 Worker 反向引用教学 UI）、懒加载 chunk 不再首屏预加载。
 >
 > 文档更新：2026-11-07 · 分支已合并（PR #2 → master `db1a93f`）· 正式版 [v0.2.0](https://github.com/liuxiangfan/fly-web/releases/tag/v0.2.0) 已发布并部署。
 > 线上 <https://fly_web.070616.xyz> 的 `build-provenance.json` 指向合并提交 `db1a93f`，`sourceDigest` 与冻结证据一致（`2bb7ea30…`）。旧预发行 `v0.2.0-rc.1` 保留，不再更新。
 > 性能工作（软件渲染画质档、取消停止时刻口径、公式复制回退）的方法与后续工单见 [`WINDOWS-PERFORMANCE-OPTIMIZATION-PLAN.md`](WINDOWS-PERFORMANCE-OPTIMIZATION-PLAN.md)。
 
-## 一句话
+- 线上历史核对（2026-11-06）：当时线上提交 `58a11ba09a91` 与远端 master 一致，v0.2.0 修复当时尚未部署。
 
-用于桌面自学的四元数姿态解算软件：在同一套工具中阅读推导，对照五种算法的数值与 3D 姿态，并用仿真或离线数据复算。
+## 早期门禁口径与冻结记录
 
-- 在线入口：<https://fly_web.070616.xyz>；历史核对（2026-11-06）：当时线上提交 `58a11ba09a91` 与远端 master 一致，v0.2.0 修复当时尚未部署。
-- 坐标：世界 NED、机体 FRD，四元数 `q` 为机体系→世界系；显示 X=北、Y=上、Z=东。
-- 技术栈：Vite + TypeScript（无框架）+ Three.js；KaTeX 字体；手写 Canvas 图表。
-- **本阶段范围**：只支持 Windows 本机运行（不追求跨平台），硬件部分不在范围内。
-
-## 当前机器口径
-
-<!-- baseline: bc95b96db048ef13e5952ee76200e911331368c8 -->
-<!-- 基线口径：上一行是本轮 CI 证据（run 42384961739 的 head）的提交；本机长稳/视觉/性能报告采集于 e9b1edd，两者产品源码摘要同为 2bb7ea30（其间只有 scripts 与文档改动），所以证据仍然有效。 -->
-<!-- counts: experiments=19 demos=8 selftest=126 smoke=129 docpages=15 -->
-<!-- verify: check=155 contracts=yes status=yes smoke=129 budget=19 evidence=yes -->
-数值自检 126 + 场景几何 10 + HTML 契约 15 + 文档基准 4
-
-- `npm run check` = selftest（126）+ scenecheck（10）+ htmlcheck（15）+ doccheck（4），共 **155 项**；随后执行 contracts、statuscheck 与 evidencecheck。
-- `contracts` 链（每个文件都是独立反例集）：time / schema / doc-search / formula-copy / archive-ui / lifecycle / worker / comparison（配置、报告、Worker、UI）/ 参数任务 / 学习活动 / 事件与可观性 / 回看与 ESKF / 估计器诊断 / trace / catalog，以及 node:test 的 soak / evidence（含测试现场归属）/ smoke-verdict / status / budget 契约。
-- `npm run budget` = **19 项**产物预算；判定在 `scripts/budget-core.mjs`，报告名义上限／有效门槛／剩余／基线增量。本分支新增按需分类（目录 JSON、教学交互 chunk、诊断 chunk、CSV 导出 tools-ui、共享数值内核、Worker 入口），并把主包对 runner 的静态依赖改为按需加载。按 `CD-WIRING-DECISION-PLAN.md` §4 的 P2 决策，仅调整三项并冻结新基线：全部 JS 325→292.5、教学 chunk 144→129.6、总产物 2255→2029.5 KiB；主包 283.5 KiB 等原有门槛不动。2026-11-20 所有者再授权：阶段3只读报告实测新增约 2 KiB gzip，仅全部 JS 名义 325→328 KiB（有效 292.5→295.2），其余上限不动（归因见 distbudget.mjs）。
-- 浏览器冒烟声明 **129 项**（app 108 + devices 21）；驱动器比对的是**完整集合**（清单 `scripts/smoke-manifest.json`，由契约测试守着不漂移），不是 PASS 行数。
+- **历史预算分类与调线**：本分支新增按需分类（目录 JSON、教学交互 chunk、诊断 chunk、CSV 导出 tools-ui、共享数值内核、Worker 入口），并把主包对 runner 的静态依赖改为按需加载。按 [P2 决策](CHANGELOG.md#2026-11-16--cd-接线-p2一次性有归因调线并接线完成)，仅调整三项并冻结新基线：全部 JS 325→292.5、教学 chunk 144→129.6、总产物 2255→2029.5 KiB；主包 283.5 KiB 等原有门槛不动。2026-11-20 所有者再授权：阶段3只读报告实测新增约 2 KiB gzip，仅全部 JS 名义 325→328 KiB（有效 292.5→295.2），其余上限不动（归因见 distbudget.mjs）。
 - 本分支阶段1结构优化候选（2026-11-20）：源码摘要 `056916cd9100271bc844284b9b660e46`，构建 `056916cd9100-2ad7628585092553`（提交仍显示 `7d5cf97`，工作树 dirty）。全部 JS gzip **294905 / 有效 299520 B，余 4615 B**，18/18 预算通过；完整 check 与 **120 项浏览器**通过，批量 `mode=worker` 已恢复。旧 `b4894a07…` / `e90fe931…` / `2d93cd3d…` 只作历史。CI 未触发（未获推送授权）。
 - **阶段1/2/3/5 全部完成并闭环（2026-11-20 最终候选）**：`sourceDigest=ed0f78fb0e2f756be234f370b1954f11`、`buildId=ed0f78fb0e2f-fd379a47f3f6d9f4`、`sourceFiles=135`（提交 `7d5cf97`，工作树 dirty）。复盘导航、只读实验报告（生成/导出/打印/导入不改配置）、文字三档、SW 等待确认更新与离线预热均落地，细节见 CHANGELOG 2026-11-20 各节。
 - **最终门禁**：`npx tsc --noEmit` PASS；`npm run check` 全绿（155 基础项 + 全契约 + statuscheck + evidencecheck）；`npm run build` PASS；`npm run budget` **19/19**（全部 JS 名义经所有者授权 325→328 KiB，有效 292.5→295.2；贴线项：产物总量余 0.0 KB、全部 JS gzip 余 0.1 KB，已如实登记）。
@@ -137,56 +278,9 @@
 - **提交 `b12b832` 两条工作流首轮即全绿**：`CI`（gate、app 87/87、devices 20/20）与 `Deploy`（verify、smoke-suite）均一次通过，未靠重跑；SW-10 事件→handler 0.2 ms、事件→runner 18.8 ms（来源 runner-stop）。软件渲染下关闭 GPU watchdog 后进程回收未再出现；工作集趋势约 2.5→2.8 GB，增长平缓（非泄漏）。
 - 历史（保留不删）：线上部署 `95a80413`（run 42040828875）曾通过部署后 smoke；`42074606433` 那轮 smoke-suite 两项断言失败，已由画质档修复覆盖。smoke-suite 仍是 `continue-on-error: true`，工作流总览成功不代表套件通过，发布验收必须单独看该作业。
 
-代码修改后的验证顺序：
-
-```bash
-npx tsc --noEmit
-npm run check
-npm run build
-npm run budget
-npx tsx scripts/doccheck.ts --recompute
-node scripts/evidencecheck.mjs --require-source --require-build   # 严格验收：源码 + 产物 + 被服务产物身份
-```
-
-需要浏览器验证时，源码或入口 HTML 改变后必须重建并强刷；预览统一 4173 端口。
-
-### 测试现场与磁盘归属（2026-11-19）
-
-- 本项目管理得住的浏览器 profile、临时构建与下载产物，默认全部落在 `D:/test-artifacts/quaternion-attitude`，
-  按用途分目录：`smoke/`、`soak/`、`evidence-contract/`、`build-probes/`、`perf/`、`visual/`、
-  `postdeploy/`、`screenshots/`、`ci-downloads/`、`hw-soak/`。
-- 唯一入口是 `scripts/test-artifacts.mjs`：`testArtifactRoot(kind)` 建根、`testArtifactTempDir(kind, prefix)`
-  每任务 `mkdtemp` 独立目录、`cleanupArtifactDir(dir)` 尽力清理（Windows 文件占用时只告警，不改变结论）。
-  不修改全局 `TEMP`，不共享浏览器 profile。
-- 覆盖范围：浏览器冒烟（`SMOKE_PROFILE` 可显式覆盖）、batch/reconnect/teaching 长稳、证据契约夹具、
-  体积归因重建、CI 产物下载、性能/视觉/探针/截图/部署后 smoke。`hw-soak` 的 profile 为保留原生设备
-  授权而**故意不自动删除**，但位置同样在 D 盘。
-- 进程生命周期：冒烟达到 10 个标签页会主动重建浏览器，重建时**旧 profile 也删除**；失败候选浏览器的
-  profile 在候选尝试结束后延迟补删；Chrome 优先于 Edge（本机 Edge 启动失败会晚一步 relaunch 并重建
-  profile，清理后仍可能留下目录）。2026-11-19 实测：app 97/97、devices 20/20 后 D 盘 `smoke/` 为空、
-  无残留浏览器进程；20 s 长稳与教学负载后 `soak/` 为空；`size:report` 重建后 `build-probes/` 为空。
-- `QUAT_TEST_ARTIFACT_ROOT` 只改变根位置，不改变「每任务独立目录 + 收尾清理」；D 盘不可写时脚本直接失败，
-  不会静默回退到 C 盘。清理前先确认没有运行中的浏览器或长稳进程。
-- **异常残留自动清理**：`testArtifactRoot()` 每进程最多触发一次 `pruneTestArtifacts()`，默认只删白名单 kind 下
-  超过 24 h 且未被浏览器占用的单任务目录；`QUAT_TEST_ARTIFACT_MAX_AGE_MS<=0` 可关闭。新目录、活跃目录或
-  占用查询失败的目录全部跳过；`_migrated-c-temp/`、`_ops/`、`hw-soak/` 永不在自动清理范围。
-  模型对这些临时任务目录的自主删除授权与完整保留清单见根目录 `AGENTS.md`。
-- **迁移归档已删除**：C 盘旧测试现场共成功迁出 766 个目录；24 个 smoke profile 与 2 个 Puppeteer 默认
-  profile 因仍被旧浏览器占用而跳过。`_migrated-c-temp/` 中约 **19.3 GiB** 的可再生测试现场经所有者授权后
-  已于 2026-11-19 删除，D 盘可用空间由 **61 GB 增至 81 GB**；`_ops/` 仅保留几十 KiB 的迁移/盘点报告。
-  完整实施回执见 [`TEACHING-REVIEW-FOURTH-2026-11-18.md`](TEACHING-REVIEW-FOURTH-2026-11-18.md) 第 7 节。
-- 边界：浏览器安装目录、npm/Node 全局缓存、其他工具的私有临时目录不归本项目控制，因此不承诺迁到 D 盘；
-  全局 `TEMP` 环境变量也没有改。项目内的 `dist/`、`docs/generated/`、`screenshots/` 本来就在 D 盘工作区。
-
-```bash
-# 驱动器自行启动／停止预览；不要同时占用同一个端口
-node scripts/ci-run-smoke.mjs --shard=both --runs=1
-# 或先在独立终端运行 npm run preview，再执行 npm run smoke
-```
-
-UI 变化还需截图与控制台检查。页面缩放、纯文字放大与读屏是**三套不同的验收项**（见 [`ACCESSIBILITY-ACCEPTANCE.md`](ACCESSIBILITY-ACCEPTANCE.md)），不能用 DPR 变化互相替代。
-
 ## 软件工单实施状态（SW-01～SW-12）
+
+以下是早期软件工单的实施与验收快照。
 
 | 工单 | 状态 | 落地内容与反例 |
 |---|---|---|
@@ -210,79 +304,5 @@ UI 变化还需截图与控制台检查。页面缩放、纯文字放大与读�
 3. SW-11 的真实浏览器字体设置路径（读屏已由所有者明确为范围外，视觉已由所有者确认）。
 4. SW-12 的装配层拆分（`src/main.ts` 仍约 350 KB 源码，占主包归因的第一位）。
 5. 教学扩展 C/D 已按 P2 接线完成；阶段 E 的自动证据已重采，读屏为范围外、视觉已由所有者确认，仅剩 CI/线上核验与发布授权。
-
-## 架构速览
-
-| 文件 | 职责 |
-|---|---|
-| `src/core/quat.ts` | Hamilton 四元数、指数积分、Euler／轴角／Slerp、旋转与矩阵 |
-| `src/core/world.ts` / `imu.ts` / `scenarios.ts` | 真值世界、IMU 误差模型与机动剧本 |
-| `src/estimators/index.ts` | 五算法统一接口与遥测（修正项遥测见 SW-02） |
-| `src/core/solve-loop.ts` | UI／runner／Worker 共享解算抽帧、FIFO 分拍、粗对准与校准链 |
-| `src/core/runner.ts` | 无 DOM 单种子、trace、**异步出口（片预算 + shouldCancel）**、批量统计与取消内核 |
-| `src/core/runner-ui.ts` / `ui/learning-panel-ui.ts` | 生产动态入口的具名适配层；测试 helper 保留原模块，Worker 不反向引用 UI |
-| `src/scene/orbit-controls.ts` | 教学视图轻量轨道控制器：旋转、平移、滚轮、捏合、阻尼、边界与 dispose；独立 6 项契约 |
-| `src/core/replay*.ts` / `truth-track.ts` | CSV 解析（显式时间单位）、有效时间轴、背压播放与真值插值 |
-| `src/core/experiment-config.ts` / `experiment-archive.ts` | 配置 schema、迁移、规范化与档案解析（同一份白名单） |
-| `src/core/archive-ui.ts` | 档案控件写入计划、量化（网格内夹取）与预测读回 |
-| `src/core/csv-export.ts` | 不读 DOM／活状态的记录快照纯序列化，保持列序、原始四元数、源／消费 IMU 与六位小数格式；CSV 装配与下载仍在 main |
-| `src/core/transport-session.ts` / `reconnect.ts` | API 会话所有权、隔离队列、释放与重试策略 |
-| `src/ui/doc-search.ts` | **文档全文搜索纯函数**（索引/打分/片段/转义/键盘移动） |
-| `src/ui/telemetry-diagnostics.ts` | **C/D 诊断服务**：按需挂载可观性/事件/回看/ESKF 面板，管理回看帧与单步采集开关 |
-| `src/core/event-recorder.ts` / `event-timeline.ts` | 观测边沿归并、有界事件时间轴与 runId 隔离 |
-| `src/core/observability.ts` | 分轴误差与观测状态解释（只读遥测，不下系统级结论） |
-| `src/core/review-buffer.ts` | 有界回看帧缓冲、真值/消费输入/遥测快照与容量隔离 |
-| `src/main.ts` | DOM／Three.js 装配层；仍承担批量、校准、档案、导出等流程，待继续拆分 |
-| `src/workers/batch.worker.ts` | 批量评测 Worker、心跳与协作取消 |
-| `src/core/tuning-worker.ts` / `src/workers/tuning.worker.ts` | 按需调参执行器与薄入口；显式安装时创建独立任务/留出/AI 轮次状态，导入无副作用 |
-| `scripts/build-provenance.mjs` / `served-build.mjs` | 构建溯源与"被服务产物身份 + 采集漂移"核对 |
-| `scripts/smoke-manifest.mjs` / `smoke-verdict.mjs` / `ci-registration.mjs` | 冒烟完整集合清单、统一判定与 CI 登记判定（纯函数） |
-| `scripts/budget-core.mjs` / `distbudget.mjs` | 预算纯函数判定（有效门槛/剩余/基线增量）与测量报告 |
-| `scripts/evidence-report.mjs` / `evidencecheck.mjs` | 按类型解析报告正文、索引与正文/构建/被服务产物交叉校验 |
-| `scripts/size-report.mjs` / `perf-report.mjs` | 体积归因（sourcemap）与真实页面性能实测 |
-| `scripts/*contract*` | 时间、schema、文档搜索、生命周期、worker、trace、soak、evidence、smoke 判定、status、budget 反例 |
-| `scripts/browser-smoke.mjs` | 浏览器端到端检查（app/devices 分片，结构化结果 + 完整集合比对） |
-
-## 关键约定
-
-- `SolveLoop` 是调度语义的唯一来源，禁止再写第二套抽帧／粗对准。
-- 回放必须背压、不得丢源帧；实时入口拒绝／丢弃要可观测。
-- CSV 是源 IMU 行日志，不是 solve trace；逐子步对齐用 trace 契约。
-- `ExperimentArchive.restore = "config-only"` 不恢复曲线、当前时刻和运行快照。
-- parser 接受的对象必须安全渲染、应用、深拷贝和再导出；失败返回值与异常边界必须清楚。
-- 任何旧 session、通知或批量任务均不得污染／关闭新会话，不能用计数归零替代真实释放。
-- **证据不许"贴摘要"**：报告正文、索引、源码摘要、产物摘要与被服务产物身份五者必须能互相核对；
-  源码或产物一变，旧证据就整次作废（`evidencecheck --require-source --require-build`）。
-- 基准数字来自 `docs/generated/benchmarks.json`；正文数字块由生成器渲染，禁止手改。
-- `.zcodeignore` 是本地工具文件：禁止修改、提交或删除。
-
-## 文档入口
-
-- **当前主线：Windows 桌面专属调参工作台（本地交付完成、未发布）**：[`DESKTOP-TUNING-PLAN.md`](DESKTOP-TUNING-PLAN.md)
-- AI 调参改进记录：[`AI-TUNING-IMPROVEMENT-PLAN.md`](AI-TUNING-IMPROVEMENT-PLAN.md)
-- **AI 数据辅助调参方案与状态（四算法仿真 / 日志 / 有限 AI；阶段 4 真机未实施）**：[`AI-TUNING-PLAN.md`](AI-TUNING-PLAN.md)
-- 软件质量复核历史（含 2026-11-03／11-05 旧评分）：[`QUALITY-AUDIT-HISTORY.md`](QUALITY-AUDIT-HISTORY.md)
-- 软件路线图：[`ROADMAP.md`](ROADMAP.md)
-- 具体实施方法：[`SOFTWARE-IMPROVEMENT-PLAN.md`](SOFTWARE-IMPROVEMENT-PLAN.md)
-- 教学功能与交互扩展规格（含已实施阶段与验收口径）：[`TEACHING-INTERACTION-EXPANSION-PLAN.md`](TEACHING-INTERACTION-EXPANSION-PLAN.md)
-- 阶段 C/D 接线与体积取舍的决策协议（P1 实测失败 → P2 已执行）：[`CD-WIRING-DECISION-PLAN.md`](CD-WIRING-DECISION-PLAN.md)
-- 教学扩展实施缺陷修复方案（FIX-01～FIX-17，含待人工项）：[`TEACHING-FIX-PLAN.md`](TEACHING-FIX-PLAN.md)
-- 教学扩展二次复核（2026-11-17，含 TQ-01～TQ-09 后续整改）：[`TEACHING-REVIEW-2026-11-17.md`](TEACHING-REVIEW-2026-11-17.md)
-- 教学扩展三次复核（2026-11-18，84 分评估与体积整改）：[`TEACHING-REVIEW-2026-11-18.md`](TEACHING-REVIEW-2026-11-18.md)
-- 教学扩展四次复核（含 87→84 修正、磁盘治理与 JS 余量决策）：[`TEACHING-REVIEW-FOURTH-2026-11-18.md`](TEACHING-REVIEW-FOURTH-2026-11-18.md)
-- 可访问性／窄屏验收记录（含未测项）：[`ACCESSIBILITY-ACCEPTANCE.md`](ACCESSIBILITY-ACCEPTANCE.md)
-- 既有验证记录与边界：[`VERIFICATION-EVIDENCE.md`](VERIFICATION-EVIDENCE.md)
-- 产品与文档变更：[`CHANGELOG.md`](CHANGELOG.md)
-- 外部资料：[`RESEARCH-NOTES.md`](RESEARCH-NOTES.md)
-
-<!-- current:end -->
-
-<!-- history:begin 历史细节由 QUALITY-AUDIT-HISTORY 与 CHANGELOG 承载 -->
-
-## 历史说明
-
-旧轮次报告、满分自评与路线图结论是历史记录，不再视为当前承诺。后续复核已经发现新的内部反例，软件结论以本页、质量复核历史索引与软件实施方案为准。
-
-原始报告仍可通过Git历史读取。此处只保留精简恢复入口，不复制多轮历史门禁数字。
 
 <!-- history:end -->

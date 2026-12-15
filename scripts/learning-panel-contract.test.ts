@@ -14,6 +14,10 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+import { quantizeSliderValue } from "../src/core/archive-ui";
+import { EXPERIMENTS } from "../src/ui/experiments";
 import { defaultExperimentConfig, type EstimatorId } from "../src/core/experiment-config";
 import type { EstimatorRunMetrics, RunTermination } from "../src/core/runner";
 import { LEARNING_ACTIVITIES } from "../src/ui/learning-activity-data";
@@ -70,7 +74,8 @@ function metric(id: EstimatorId, overrides: Partial<EstimatorRunMetrics> = {}): 
     n: 100,
     mean: 1,
     rmse: 1,
-    max: 20,
+    max: 23,
+    last: 20,
     p50: 1,
     p95: 1,
     steadyRmse: 1,
@@ -167,12 +172,12 @@ function panelWith(deps: LearningPanelDeps) {
 }
 
 test("静态边界：面板不 import 数据模块，只 fetch activities.json", () => {
-  assert.equal(ACTIVITIES_DATA_PATH, "data/activities.json");
+  assert.equal(ACTIVITIES_DATA_PATH, "data/activities.json?v=7");
   assert.equal(
     activitiesDataUrl("https://example.test/app/"),
-    "https://example.test/app/data/activities.json",
+    "https://example.test/app/data/activities.json?v=7",
   );
-  assert.ok(panelSource.includes("data/activities.json"), "面板必须声明 fetch 路径");
+  assert.ok(panelSource.includes(ACTIVITIES_DATA_PATH), "面板必须声明版本化的 fetch 路径");
   assert.ok(panelSource.includes('cache: "no-cache"'), "fetch 应使用 no-cache");
   assert.ok(
     !/from\s+["']\.\/learning-activity-data["']/.test(panelSource),
@@ -182,9 +187,10 @@ test("静态边界：面板不 import 数据模块，只 fetch activities.json",
     !/import\s*\(\s*["']\.\/learning-activity-data["']/.test(panelSource),
     "面板不得动态 import 数据模块",
   );
+  assert.ok(panelSource.includes("./learning-store"), "进度存储应集中在独立模块");
   assert.ok(
     !/\b(?:local|session)Storage\s*[.[]/.test(panelSource),
-    "面板不得持久化进度",
+    "面板不得直接读写浏览器存储，应经过 learning-store 的安全边界",
   );
   assert.ok(!/navigator\.|userAgent/.test(panelSource), "面板不得采集设备信息");
   assert.ok(
@@ -205,10 +211,10 @@ test("静态边界：面板不 import 数据模块，只 fetch activities.json",
   assert.equal(typeof (globalThis as { window?: unknown }).window, "undefined");
 });
 
-test("activities.json 与 TS 真源逐项相等（含 5 道题）", () => {
+test("activities.json 与 TS 真源逐项相等（含 6 道题）", () => {
   const parsed = JSON.parse(activityJsonText) as unknown;
   assert.ok(Array.isArray(parsed));
-  assert.equal(parsed.length, 5);
+  assert.equal(parsed.length, 6);
   assert.deepStrictEqual(parsed, LEARNING_ACTIVITIES);
 });
 
@@ -282,10 +288,11 @@ test("配置摘要：patch 决定摘要，不随被覆盖的现场值变化", ()
   assert.notEqual(a.digest, delayConfig.digest, "不同题面条件必须得到不同摘要");
 });
 
-test("多运行：Ki 题构建 A=Ki0 / B=Ki0.05，B 只覆盖积分增益", () => {
+test("多运行：Ki 题构建 A=Ki0 / B=Ki0.05 / C=Ki0.5，只覆盖积分增益", () => {
   const kiActivity = LEARNING_ACTIVITIES.find((item) => item.id === "mahony-ki-bias")!;
   const configs = evidenceRunConfigs(defaultExperimentConfig(), kiActivity);
-  assert.deepEqual(configs.map((item) => item.id), ["A", "B"]);
+  assert.deepEqual(configs.map((item) => item.id), ["A", "B", "C"]);
+  assert.equal(configs[2].config.estimators.mahony.params.ki, 0.5);
   assert.equal(configs[0].config.durationSec, 20);
   assert.equal(configs[0].config.imu.gyroBiasDps, 2);
   assert.equal(configs[0].config.estimators.mahony.params.ki, 0);
@@ -300,7 +307,7 @@ test("预测校验：NaN/空范围/错误单位/空选项被拒，成功后锁�
   const { deps, calls } = makeDeps();
   const panel = panelWith(deps);
   assert.equal(panel.state().loaded, true);
-  assert.equal(panel.state().activityCount, 5);
+  assert.equal(panel.state().activityCount, 6);
   assert.equal(panel.state().activityId, null);
   assert.equal(panel.state().status, "idle");
 
@@ -423,11 +430,28 @@ test("运行成功：按 patch 的 10 s / 2°/s / 噪声 0 离线复算并绑定
   assert.equal(state.attempts, 1);
   assert.equal(state.evidence?.numeric, 20);
   assert.equal(state.evidence?.attemptId, state.attemptId);
-  assert.ok(state.evidence?.text.includes("峰值误差"), state.evidence?.text);
+  assert.ok(state.evidence?.text.includes("末帧误差"), state.evidence?.text);
   const expectedDigest = evidenceRunConfigs(teachingBaseConfig(), LEARNING_ACTIVITIES[0])[0].digest;
   assert.equal(state.configDigest, expectedDigest, "attempt 必须绑定规范配置摘要");
   assert.equal(state.evidence?.configDigest, expectedDigest);
   assert.ok(calls.toasts.some((toast) => toast.msg.includes("离线复算")));
+});
+
+test("C2 预测任务随提交、异步完成与重做同步，不靠下次点击更新", async () => {
+  const steps: string[] = [];
+  const { deps } = makeDeps({ onTask: task => steps.push(task.next) });
+  const panel = panelWith(deps);
+  assert.equal(steps.length, 0);
+  panel.setActivity("drift-linear-10s");
+  assert.match(steps[steps.length - 1] ?? "", /提交预测/);
+  panel.submitPrediction({ kind: "range", min: 19, max: 21, unit: "°" });
+  assert.match(steps[steps.length - 1] ?? "", /运行证据/);
+  const running = panel.run();
+  assert.match(steps[steps.length - 1] ?? "", /运行中/);
+  await running;
+  assert.match(steps[steps.length - 1] ?? "", /阅读解释/);
+  panel.reset();
+  assert.match(steps[steps.length - 1] ?? "", /提交预测/);
 });
 
 test("重新挑战：历史保留、开始新 attempt、不沿用上一题答案", async () => {
@@ -556,18 +580,18 @@ test("指标缺失/错配：返回不可用错误，不用 0 冒充", () => {
   }
 
   const missingMetric = evidenceFromRun(activity, prediction, [
-    metric("pure", { max: Number.NaN }),
+    metric("pure", { last: Number.NaN }),
   ]);
   assert.equal(missingMetric.ok, false);
   if (!missingMetric.ok) assert.ok(missingMetric.error.includes("没有返回有限数值"));
 
   const missingField = evidenceFromRun(activity, prediction, [
-    { ...metric("pure"), max: undefined } as unknown as EstimatorRunMetrics,
+    metric("pure", { last: undefined }),
   ]);
   assert.equal(missingField.ok, false);
 
   const noSamples = evidenceFromRun(activity, prediction, [
-    metric("pure", { n: 0, max: 0 }),
+    metric("pure", { n: 0, last: 0 }),
   ]);
   assert.equal(noSamples.ok, false, "n=0 时 0 不得冒充证据");
   if (!noSamples.ok) assert.ok(noSamples.error.includes("没有参与统计的样本"));
@@ -581,7 +605,7 @@ test("指标缺失/错配：返回不可用错误，不用 0 冒充", () => {
   if (ok.ok) {
     assert.equal(ok.evidence.numeric, 20);
     assert.equal(ok.evidence.passed, null);
-    assert.equal(metricDisplayName(activity.evidence.metric), "峰值误差");
+    assert.equal(metricDisplayName(activity.evidence.metric), "末帧误差");
   }
 
   const choice = LEARNING_ACTIVITIES.find((item) => item.id === "mahony-ki-bias")!;
@@ -596,6 +620,7 @@ test("指标缺失/错配：返回不可用错误，不用 0 冒充", () => {
   const kiRuns = [
     { id: "A", metrics: [metric("mahony", { steadyRmse: 3 })] },
     { id: "B", metrics: [metric("mahony", { steadyRmse: 1 })] },
+    { id: "C", metrics: [metric("mahony", { steadyRmse: 0.5 })] },
   ];
   const wrong = evidenceFromRuns(
     choice,
@@ -646,14 +671,15 @@ test("TR-04 Ki 普适错误项：静态判假不得冒充窗口内振荡证据",
   assert.deepEqual(ki.evidencePredicates![wrong.id], { kind: "always-false" });
 });
 
-test("Ki 题：面板两次运行 A/B，passed 由 B<A 谓词产生", async () => {
+test("Ki 题：面板三次运行 A/B/C，passed 由 B<A 谓词产生", async () => {
   const { deps, calls } = makeDeps();
   const panel = panelWith(deps);
   panel.setActivity("mahony-ki-bias");
   panel.submitPrediction({ kind: "single", choiceId: "integral-removes-step" });
   const result = await panel.run();
   assert.equal(result.ok, true, String(result.error));
-  assert.equal(calls.runs.length, 2, "Ki 题必须运行两次");
+  assert.equal(calls.runs.length, 3, "Ki 题必须运行三次");
+  assert.equal(calls.runs[2].config.estimators.mahony.params.ki, 0.5);
   assert.equal(calls.runs[0].config.estimators.mahony.params.ki, 0);
   assert.equal(calls.runs[1].config.estimators.mahony.params.ki, 0.05);
   assert.equal(calls.runs[0].config.durationSec, 20);
@@ -669,6 +695,54 @@ test("Ki 题：面板两次运行 A/B，passed 由 B<A 谓词产生", async () =
   wrongPanel.submitPrediction({ kind: "single", choiceId: "larger-always-better" });
   assert.equal((await wrongPanel.run()).ok, true);
   assert.equal(wrongPanel.state().verdict, "inconsistent");
+});
+
+test("Ki 题：稳态 RMSE 恰好下降 1° 不达标，略超 1° 才达标", () => {
+  const ki = LEARNING_ACTIVITIES.find(a => a.id === "mahony-ki-bias")!;
+  const run = (id: string, steadyRmse: number) => ({ id, metrics: [metric("mahony", { steadyRmse })] });
+  for (const [a, passed] of [[2.14, false], [2.141, true]] as const) {
+    const built = evidenceFromRuns(ki, { kind: "single", choiceId: "integral-removes-step" }, [
+      run("A", a), run("B", 1.14), run("C", 0.5),
+    ]);
+    assert.ok(built.ok);
+    assert.equal(built.evidence.passed, passed, built.evidence.text);
+    assert.match(built.evidence.text, passed ? /略超过 1 °/ : /不超过 1 °/);
+  }
+});
+
+test("C3 β 正反方向、相等和恰差 1° 均只支持一个选项，只显示一次实测比较", () => {
+  const item = LEARNING_ACTIVITIES.find(a => a.id === "madgwick-beta-scan")!;
+  const run = (id: string, steadyMean: number) => ({
+    id, metrics: [metric("madg", { n: 10000, steadyFromSec: 12, steadyN: 4001, steadyMean, steadyErrorStdDeg: 0.5 })],
+  });
+  for (const [a, b, supported] of [
+    [2, 5, "beta-small-lower"], [5, 2, "beta-half-lower"],
+    [2, 3, "beta-no-effect"], [3, 2, "beta-no-effect"],
+    [2, 2, "beta-no-effect"], [2, 2.5, "beta-no-effect"],
+    [1.14, 2.14, "beta-no-effect"], [2.14, 1.14, "beta-no-effect"],
+    [2, 2.001, "beta-no-effect"], [2, 3.001, "beta-small-lower"],
+  ] as const) {
+    const runs = [run("A", a), run("B", b)];
+    const evaluated = evaluateEvidencePredicates(item, runs);
+    assert.ok(evaluated.ok);
+    assert.deepEqual([...evaluated.truth].filter(([, hit]) => hit).map(([id]) => id), [supported], `A=${a}, B=${b}`);
+    for (const { id } of item.choices!) {
+      const built = evidenceFromRuns(item, { kind: "single", choiceId: id }, runs);
+      assert.ok(built.ok);
+      assert.equal(built.evidence.passed, id === supported, `${id}，A=${a}, B=${b}`);
+      const text = built.evidence.text;
+      assert.equal(text.match(/B=/g)?.length, 1, text);
+      assert.equal(text.match(/A=/g)?.length, 1, text);
+      const op = a === b ? "=" : Math.abs(b - a) < 0.005 ? "≈" : b > a ? ">" : "<";
+      assert.ok(text.includes(` ${op} `), text);
+      assert.match(text, supported === "beta-no-effect" ? /不超过 1 °/ : /(?<!不)超过 1 °/);
+      assert.doesNotMatch(text, /相差 1 °（超过 1 °）/);
+    }
+  }
+  assert.doesNotMatch(item.explanation, /本次 β 增大后均值与波动都降低/);
+  const guess = { kind: "single", choiceId: "beta-no-effect" } as const;
+  assert.equal(evidenceFromRuns(item, guess, [run("A", NaN), run("B", 2)]).ok, false);
+  assert.equal(evidenceFromRuns(item, guess, [run("B", 2)]).ok, false);
 });
 
 test("偏航题：多选由实测 tiltRmse / yawRmse 谓词判定", async () => {
@@ -812,6 +886,276 @@ test("TQ-02/03 负例：无修正与微小下降不能伪装成结论", () => {
   ]);
   assert.equal(kiEval.ok, true);
   if (kiEval.ok) assert.equal(kiEval.truth.get("integral-removes-step"), false, "微小下降不得判为 Ki 有效");
+});
+
+// 只模拟面板挂载与点击所需的节点。每次测试后恢复 Node 原有的全局属性。
+async function withPanelGlobals(values: Record<string, unknown>, run: () => Promise<void>): Promise<void> {
+  const originals = Object.keys(values).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+  try {
+    for (const [key, value] of Object.entries(values)) Object.defineProperty(globalThis, key, { configurable: true, value });
+    await run();
+  } finally {
+    for (const [key, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+}
+
+class PanelNode extends EventTarget {
+  tag = "";
+  value = "";
+  checked = true;
+  textContent = "";
+  onclick?: () => void;
+  append(): void {}
+  replaceChildren(): void {}
+  setAttribute(): void {}
+}
+
+function panelRoot(host?: unknown, gate?: PanelNode) {
+  const nodes: PanelNode[] = [];
+  const doc = {
+    createElement(tag: string) {
+      const node = Object.assign(new PanelNode(), { ownerDocument: doc, tag });
+      nodes.push(node);
+      return node;
+    },
+    createTextNode: (text: string) => text,
+    getElementById: (id: string) => id === "gate-toggle" ? gate : null,
+    querySelector: () => null,
+    querySelectorAll: (selector: string) => selector === "[data-claim]" && host ? [host] : [],
+  };
+  return {
+    root: doc.createElement("div") as unknown as HTMLElement,
+    note: () => nodes.filter(n => n.tag === "textarea").pop()!,
+    text: () => nodes.map(n => n.textContent).join(" "),
+    save: () => nodes.filter(n => n.textContent === "保存笔记").pop()!.onclick!(),
+  };
+}
+
+test("桌面构建：8787 浏览器重挂可读笔记，Electron 仅本次会话，缺锁仅本页", async () => {
+  let raw: string | null = null;
+  const localStorage = { getItem: () => raw, setItem: (_: string, value: string) => { raw = value; } };
+  const navigator = { locks: { request: async (_: string, run: () => boolean) => run() } };
+  const window = { experimentStore: {} };
+  const mount = async () => {
+    const view = panelRoot();
+    await panelWith(makeDeps().deps).mount(view.root);
+    return view;
+  };
+  await withPanelGlobals({ __DESKTOP__: true, window: {}, navigator, localStorage }, async () => {
+    const view = await mount();
+    assert.match(view.text(), /保存在本浏览器.*个人笔记（本浏览器保存）/);
+    view.note().value = "联调笔记";
+    await view.save();
+    assert.equal((await mount()).note().value, "联调笔记");
+    await withPanelGlobals({ window }, async () => {
+      assert.match((await mount()).text(), /仅在本次桌面会话内保留.*个人笔记（本次会话）/);
+    });
+    await withPanelGlobals({ window, navigator: {} }, async () => {
+      assert.match((await mount()).text(), /仅保留在本页.*个人笔记（仅本页）/);
+    });
+  });
+});
+
+test("笔记：空编辑器不覆盖新版，切题合并进度后仍按草稿原文检查冲突", async () => {
+  let raw: string | null = null;
+  const localStorage = { getItem: () => raw, setItem: (_: string, value: string) => { raw = value; } };
+  const locks = { request: async (_: string, run: () => boolean) => run() };
+  await withPanelGlobals({ __DESKTOP__: false, localStorage, navigator: { locks } }, async () => {
+    const first = panelRoot();
+    const second = panelRoot();
+    const { deps, calls } = makeDeps();
+    const old = panelWith(deps);
+    await old.mount(first.root);
+    await panelWith(makeDeps().deps).mount(second.root);
+    const edit = (node: PanelNode, value: string) => {
+      node.value = value;
+      node.dispatchEvent(new Event("input"));
+    };
+    edit(second.note(), "初稿");
+    await second.save();
+    const initial = raw;
+    await first.save();
+    assert.equal(raw, initial);
+    assert.match(calls.toasts.pop()!.msg, /未覆盖/);
+    const switchBack = () => {
+      old.setActivity("mahony-ki-bias");
+      old.setActivity("drift-linear-10s");
+    };
+    switchBack();
+    assert.equal(first.note().value, "初稿");
+    edit(first.note(), "我的草稿");
+    edit(second.note(), "另一页新版");
+    await second.save();
+    switchBack();
+    for (let i = 0; i < 2; i++) {
+      assert.equal(first.note().value, "我的草稿");
+      await first.save();
+      assert.match(calls.toasts.pop()!.msg, /未覆盖/);
+      assert.equal(JSON.parse(raw!).notes["drift-linear-10s"], "另一页新版");
+      switchBack();
+    }
+  });
+});
+
+test("笔记等锁时可切题和续写，旧回调不清草稿、不重绘，后续保存按点击顺序落盘", async () => {
+  let raw: string | null = null;
+  let release!: () => void;
+  let queue = new Promise<void>(resolve => { release = resolve; });
+  const locks = { request(_: string, run: () => Promise<boolean>) {
+    const result = queue.then(run);
+    queue = result.then(() => {});
+    return result;
+  } };
+  const localStorage = { getItem: () => raw, setItem: (_: string, value: string) => { raw = value; } };
+  await withPanelGlobals({ __DESKTOP__: false, localStorage, navigator: { locks } }, async () => {
+    const view = panelRoot();
+    const { deps, calls } = makeDeps();
+    const panel = panelWith(deps);
+    await panel.mount(view.root);
+    const edit = (value: string) => {
+      view.note().value = value;
+      view.note().dispatchEvent(new Event("input"));
+    };
+    edit("初稿");
+    const first = view.save();
+    panel.setActivity("mahony-ki-bias");
+    edit("另一题");
+    panel.setActivity("drift-linear-10s");
+    edit("续写");
+    const editor = view.note();
+    assert.equal(raw, null);
+    release();
+    await first;
+    await queue;
+    assert.equal(view.note(), editor);
+    assert.deepEqual(JSON.parse(raw!).notes, { "drift-linear-10s": "初稿" });
+    assert.equal(calls.toasts.length, 0);
+    panel.setActivity("mahony-ki-bias");
+    assert.equal(view.note().value, "另一题");
+    panel.setActivity("drift-linear-10s");
+    assert.equal(view.note().value, "续写");
+    const second = view.save();
+    edit("定稿");
+    await Promise.all([second, view.save()]);
+    assert.deepEqual(JSON.parse(raw!).notes, { "drift-linear-10s": "定稿" });
+    assert.deepEqual(calls.toasts.map(t => t.msg), ["笔记已保存"]);
+  });
+});
+
+test("缺锁或请求被拒时明确提示仅本页，切题保留草稿且不写共享存储", async () => {
+  for (const locks of [undefined, { request: async () => { throw new Error("denied"); } }]) {
+    let writes = 0;
+    const localStorage = { getItem: () => null, setItem: () => { writes++; } };
+    await withPanelGlobals({ __DESKTOP__: false, localStorage, navigator: { locks } }, async () => {
+      const view = panelRoot();
+      const { deps, calls } = makeDeps();
+      const panel = panelWith(deps);
+      await panel.mount(view.root);
+      if (!locks) assert.match(view.text(), /仅保留在本页/);
+      view.note().value = "仅本页草稿";
+      view.note().dispatchEvent(new Event("input"));
+      await view.save();
+      assert.match(calls.toasts.pop()!.msg, /仅保留在本页/);
+      panel.setActivity("mahony-ki-bias");
+      panel.setActivity("drift-linear-10s");
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.equal(view.note().value, "仅本页草稿");
+      assert.equal(writes, 0);
+    });
+  }
+});
+
+test("教材预设：真实模式、实验缺失、增益或饱和题隐式零偏步距不符均在复位前拒绝", async () => {
+  // 隔离渲染器，直接调用主入口的装载函数，避免 mock 掉‘拒绝’本身。
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  const names = ["experimentProblem", "applyExperiment", "applyReadyExperiment", "applyExperimentById"];
+  const source = ts.createSourceFile("main.ts", main, ts.ScriptTarget.ESNext);
+  const functions = source.statements.filter(s => ts.isFunctionDeclaration(s) && s.name && names.includes(s.name.text));
+  const js = ts.transpileModule(functions.map(f => f.getText(source)).join("\n"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const controls = ["imu-gyro-bias", "mahony-kp", "mahony-ki"].map(id => {
+    const tag = html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))![0];
+    const attr = (key: string) => Number(tag.match(new RegExp(`\\b${key}="([^"]+)"`))![1]);
+    return { id, min: attr("min"), max: attr("max"), step: attr("step"), defaultValue: attr("value"),
+      closest: (selector: string) => id.startsWith("imu-") && selector.includes(".section-imu") };
+  });
+  const state = { real: true };
+  let resets = 0;
+  const sliders: Record<string, number> = { "mahony-kp": 4, "mahony-ki": 0.3 };
+  const load = runInNewContext(`${js}\napplyExperimentById`, {
+    state, EXPERIMENTS, catalogsReadyPromise: Promise.resolve(), quantizeSliderValue,
+    document: { querySelectorAll: (selector: string) => selector.includes("range") ? controls : [], getElementById: () => null },
+    abState: { on: false }, taskStripApi: null, experimentConfig: { seed: 24301 },
+    resetExperimentBaseline() { resets++; }, setSliderValue(id: string, value: number) { sliders[id] = value; },
+    setCheckValue() {}, setSelectValue() {}, resetSim() {}, setTaskContext() {}, toast() {},
+  }) as (id: string) => Promise<void>;
+  await assert.rejects(load("gate"), /设备|模拟|真实/);
+  state.real = false;
+  await assert.rejects(load("missing"), /不存在/);
+  assert.equal(controls[0].defaultValue, 1);
+  for (const control of controls) {
+    const { step, id } = control;
+    control.step = id === "imu-gyro-bias" ? 2 : 0.2;
+    await assert.rejects(load(id === "imu-gyro-bias" ? "gyroSaturation" : "gate"), new RegExp(`步距.*${id}`));
+    control.step = step;
+  }
+  assert.equal(resets, 0);
+  assert.deepEqual(sliders, { "mahony-kp": 4, "mahony-ki": 0.3 });
+  await load("gate");
+  assert.equal(resets, 1);
+  assert.equal(sliders["mahony-kp"], 1);
+  assert.equal(sliders["mahony-ki"], 0.05);
+});
+
+test("教材门控：基线拒绝或对照台加载失败时保留教材与门控，成功后按 20 s 冻结", async () => {
+  await withPanelGlobals({ __DESKTOP__: false, HTMLInputElement: PanelNode }, async () => {
+    const actions: string[] = [];
+    const gate = new PanelNode();
+    gate.addEventListener("change", () => actions.push(`门控${gate.checked}`));
+    let button!: PanelNode;
+    const host = {
+      dataset: { claim: "claim-gate-rescue", claimAction: "run-comparison", claimTarget: "accel-gate", claimBaseline: "gate", claimWindow: "20" },
+      textContent: "门控对照", closest: () => ({ id: "l-index" }), replaceChildren: (node: PanelNode) => { button = node; },
+    };
+    let failure = "";
+    const { deps, calls } = makeDeps({
+      closeDocs: () => actions.push("关闭教材"),
+      async loadExperiment(id) {
+        actions.push(id);
+        if (failure && failure !== "对照台") throw new Error(failure);
+      },
+      async ensureComparison() {
+        actions.push("对照台");
+        if (failure) throw new Error(failure);
+        return {
+          setWindow: (sec: number) => actions.push(`${sec}s`), freeze: () => actions.push(`冻结${gate.checked}`),
+          selectVariable: id => actions.push(id),
+        };
+      },
+      async ensureTaskStrip() { actions.push("返回教材"); },
+    });
+    await panelWith(deps).mount(panelRoot(host, gate).root);
+    const click = async () => {
+      actions.length = 0;
+      button.dispatchEvent(new Event("click"));
+      await new Promise<void>(resolve => setImmediate(resolve));
+    };
+    for (failure of ["真实 IMU", "实验不存在", "步距不匹配", "对照台"]) {
+      await click();
+      assert.deepEqual(actions, failure === "对照台" ? ["gate", "对照台"] : ["gate"]);
+      assert.equal(gate.checked, true);
+      assert.equal(calls.toasts.pop()!.msg, `失败：${failure}`);
+    }
+    failure = "";
+    await click();
+    assert.deepEqual(actions, ["gate", "对照台", "门控false", "20s", "冻结false", "accel-gate", "关闭教材", "返回教材"]);
+    assert.deepEqual(calls.toasts, []);
+  });
 });
 
 await pending;

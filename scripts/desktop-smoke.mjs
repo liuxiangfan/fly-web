@@ -274,6 +274,9 @@ try {
   assert.equal(computed.aiRequestsUsed, 1); assert.equal(computed.aiCandidatesUsed, 4); assert.equal(computed.result.search.length, 16);
   assert.deepEqual(computed.result.search.filter(c => c.candidate.origin === "ai").map(c => c.candidate.effective), candidates);
   assert.deepEqual(computed.result.holdout, []); assert.equal(computed.accepted, false); assert.deepEqual(await config(), before);
+  const card = "#ai-result .tuning-ai-card[data-computed]";
+  assert.equal(await page.$$eval(`${card} input:disabled:checked`, boxes => boxes.length), candidates.length);
+  await shot("AI-recomputed-1440", [`${card} .tuning-candidate-list`]);
   const verified = await job("#btn-tuning-verify", "独立八种子留出"); const held = verified.result.holdout, locked = verified.result.locked;
   assert.equal(held.length, 16); const seeds = [...new Set(held.map(r => r.seed))]; assert.equal(seeds.length, 8);
   assert.ok(seeds.every(seed => !grid.result.baseline.some(r => r.seed === seed)));

@@ -11,7 +11,7 @@
  */
 import {
   DEFAULT_NEAREST_TOLERANCE_SEC,
-  buildReviewFrame,
+  cloneFrame,
   type ReviewBuffer,
   type ReviewFrame,
 } from "../core/review-buffer";
@@ -20,6 +20,7 @@ import { escapeHtml } from "../core/html-escape";
 import type { LearningEvent } from "../core/event-timeline";
 import { OBSERVATION_STATE_LABELS } from "./observability-panel";
 import { ESTIMATOR_LABELS } from "./estimator-labels";
+import { mahonyWorkedHtml } from "./mahony-frame-worked";
 
 export interface ReviewPanelDeps {
   getBuffer(): ReviewBuffer;
@@ -83,7 +84,7 @@ export interface ReviewPanelApi {
 const LIVE_NOTE = "实时模式：点击「回看模式」从最近一帧开始。";
 const NO_FRAME_HINT = "没有可显示的回看帧；不会用相邻帧或模型姿态代替。";
 
-const TRUTH_KIND_LABELS: Record<ReviewFrame["truth"]["kind"], string> = {
+export const TRUTH_KIND_LABELS: Record<ReviewFrame["truth"]["kind"], string> = {
   groundTruth: "模拟真值",
   external: "外部真值",
   mahony: "Mahony 基准",
@@ -93,6 +94,11 @@ const TRUTH_KIND_LABELS: Record<ReviewFrame["truth"]["kind"], string> = {
 
 function fmt(value: number, digits = 3): string {
   return Number.isFinite(value) ? value.toFixed(digits) : "不可用";
+}
+
+export function reviewInputTimes(frame: ReviewFrame): string {
+  const source = frame.input.sourceT;
+  return `源帧 ${source === null ? "不可用" : `${fmt(source)} s`} · 消费 ${fmt(frame.t)} s`;
 }
 
 function fmtVec(value: V3, digits = 3): string {
@@ -142,25 +148,6 @@ function frameIndex(list: readonly ReviewFrame[], frame: ReviewFrame): number {
   return list.findIndex((item) => item.seq === frame.seq && item.t === frame.t);
 }
 
-function copyReviewFrame(source: ReviewFrame): ReviewFrame {
-  return buildReviewFrame({
-    runId: source.runId,
-    seq: source.seq,
-    t: source.t,
-    truthKind: source.truth.kind,
-    truthQ: source.truth.q,
-    estimateId: source.estimate.id,
-    estimateQ: source.estimate.q,
-    raw: source.input.raw,
-    consumed: source.input.consumed,
-    telemetry: source.telemetry,
-    totalDeg: source.errors.totalDeg,
-    tiltDeg: source.errors.tiltDeg,
-    yawDeg: source.errors.yawDeg,
-    ...(source.eskf !== undefined ? { eskf: source.eskf } : {}),
-  });
-}
-
 function copyEventData(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(copyEventData);
   if (typeof value === "object" && value !== null) {
@@ -179,28 +166,26 @@ function copyEvent(event: LearningEvent): LearningEvent {
   };
 }
 
+function hasError(frame: ReviewFrame): boolean {
+  return Number.isFinite(frame.errors.totalDeg);
+}
+
 function selectEvidence(list: readonly ReviewFrame[]): {
-  valid: ReviewFrame[];
   maximum: ReviewFrame | null;
   points: ReviewFrame[];
 } {
-  const valid = list.filter((frame) => Number.isFinite(frame.errors.totalDeg));
+  const valid = list.filter(hasError);
   let maximum: ReviewFrame | null = null;
   for (const frame of valid) {
     if (!maximum || frame.errors.totalDeg! > maximum.errors.totalDeg!) maximum = frame;
   }
-  const points = valid.filter((frame, index) => {
-    if (index === 0 || index === valid.length - 1) return false;
-    return (
-      frame.errors.totalDeg! > valid[index - 1].errors.totalDeg! &&
-      frame.errors.totalDeg! > valid[index + 1].errors.totalDeg!
-    );
-  });
-  if (maximum && !points.some((frame) => frame.seq === maximum!.seq && frame.t === maximum!.t)) {
-    points.push(maximum);
-    points.sort((a, b) => a.t - b.t || a.seq - b.seq);
-  }
-  return { valid, maximum, points };
+  // list 已按时间和序号排序，直接保留最大值和严格局部峰值。
+  const points = valid.filter((frame, index) => frame === maximum || (
+    index > 0 && index < valid.length - 1 &&
+    frame.errors.totalDeg! > valid[index - 1].errors.totalDeg! &&
+    frame.errors.totalDeg! > valid[index + 1].errors.totalDeg!
+  ));
+  return { maximum, points };
 }
 
 /**
@@ -211,6 +196,8 @@ export function createReviewPanelController(deps: ReviewPanelDeps): ReviewPanelA
   let frame: ReviewFrame | null = null;
   let runId = deps.getRunId();
   let note = LIVE_NOTE;
+  // 操作改写 note 后，旧提示不再参与刷新。
+  let unavailable: { note: string; seq: number; t: number } | undefined;
 
   const enter = (next: ReviewFrame, message: string): void => {
     active = true;
@@ -269,24 +256,11 @@ export function createReviewPanelController(deps: ReviewPanelDeps): ReviewPanelA
     if (!ensureSameRun()) return;
     const currentFrame = frame;
     const list = deps.getBuffer().list(currentFrame.runId);
-    let index = frameIndex(list, currentFrame);
+    const index = frameIndex(list, currentFrame);
+    // 被覆盖的帧已没有可靠的相邻下标，不能先吸附到另一帧再步进。
     if (index < 0) {
-      const near = deps.getBuffer().nearest(
-        currentFrame.runId,
-        currentFrame.t,
-        DEFAULT_NEAREST_TOLERANCE_SEC,
-      );
-      if (!near.frame) {
-        deactivate(
-          `当前回看帧已不在缓冲中（t=${fmt(currentFrame.t)} s，容差 ±${DEFAULT_NEAREST_TOLERANCE_SEC.toFixed(3)} s）；已返回实时，不会伪造帧。`,
-        );
-        return;
-      }
-      index = frameIndex(list, near.frame);
-      if (index < 0) {
-        deactivate(`当前回看帧已不在缓冲中（t=${fmt(currentFrame.t)} s）；已返回实时。`);
-        return;
-      }
+      deactivate(`当前回看帧已不在缓冲中（t=${fmt(currentFrame.t)} s）；已返回实时。`);
+      return;
     }
 
     const targetIndex = index + delta;
@@ -326,7 +300,7 @@ export function createReviewPanelController(deps: ReviewPanelDeps): ReviewPanelA
       )
       .sort((a, b) => a.t - b.t || a.seq - b.seq)
       .map(copyEvent);
-    return { runId: current, frame: copyReviewFrame(selected), events, note };
+    return { runId: current, frame: cloneFrame(selected), events, note };
   };
 
   const seekEvidence = (delta: -1 | 0 | 1): ReviewEvidenceSeekResult => {
@@ -345,9 +319,11 @@ export function createReviewPanelController(deps: ReviewPanelDeps): ReviewPanelA
     const list = deps.getBuffer().list(current);
     const selection = selectEvidence(list);
     if (!selection.maximum) {
-      note = prefix + (list.length === 0
-        ? `运行 #${current} 还没有可回看的帧；无法跳到最大误差点。`
-        : `运行 #${current} 的回看帧无真值或没有可用的有限总误差（frame.errors.totalDeg）；不能伪造误差点。`);
+      if (list.length) {
+        note = prefix + `运行 #${current} 无真值或总误差不可用，无法定位最大误差。`;
+        const { seq, t } = list[list.length - 1];
+        unavailable = { note, seq, t };
+      } else note = prefix + noFrameNote(current);
       return { moved: false, ...evidence() };
     }
 
@@ -401,9 +377,17 @@ export function createReviewPanelController(deps: ReviewPanelDeps): ReviewPanelA
     update(): void {
       const current = deps.getRunId();
       if (!active || !frame) {
+        const buffer = deps.getBuffer();
+        const latest = buffer.latest(current);
+        if (current === runId && latest && unavailable?.note === note && !hasError(latest)) {
+          // 只有两次刷新间新增多帧时，才补查中间帧的有效误差。
+          const { seq, t } = unavailable;
+          unavailable.seq = latest.seq;
+          unavailable.t = latest.t;
+          if (latest.seq <= seq + 1 || !buffer.list(current, t).some(hasError)) return;
+        }
         runId = current;
-        const latest = deps.getBuffer().latest(current);
-        note = latest && latest.runId === current ? LIVE_NOTE : noFrameNote(current);
+        note = latest ? LIVE_NOTE : noFrameNote(current);
         return;
       }
       if (!ensureSameRun()) return;
@@ -413,6 +397,7 @@ export function createReviewPanelController(deps: ReviewPanelDeps): ReviewPanelA
         currentFrame.runId,
         currentFrame.t,
         DEFAULT_NEAREST_TOLERANCE_SEC,
+        currentFrame.seq,
       );
       if (!near.frame) {
         deactivate(
@@ -474,7 +459,7 @@ export function createReviewPanelController(deps: ReviewPanelDeps): ReviewPanelA
     evidence,
 
     frame(): ReviewFrame | null {
-      return active ? frame : null;
+      return active && frame?.runId === deps.getRunId() ? frame : null;
     },
 
     state(): ReviewPanelState {
@@ -510,78 +495,66 @@ export function reviewPanelBodyHtml(
         )
         .join("")}</ol>`
     : `<p class="dim">该窗口无已记录事件。</p>`;
+  const { telemetry } = frame;
+  const block = (key: string, title: string, content: string) =>
+    `<section class="review-block" data-review-block="${key}"><h4>${title}</h4>${content}</section>`;
   const evidenceFacts =
-    `<section class="review-block" data-review-block="evidence-facts">` +
-    `<h4>证据事实</h4>` +
+    block("evidence-facts", "证据事实",
     `<p class="mono">运行 #${frame.runId} · seq ${frame.seq} · t=${fmt(frame.t)} s · ` +
     `总误差 ${errorText(frame.errors.totalDeg)}</p>` +
+    `<p>模型、姿态角、IMU 读数和玻璃盒显示本帧。曲线图例、评测和惯导仍随实时时钟更新。</p>` +
     `<p>前后 ±0.25 s 窗口 [${fmt(frame.t - REVIEW_EVENT_WINDOW_SEC)}, ${fmt(frame.t + REVIEW_EVENT_WINDOW_SEC)}] s：</p>` +
-    eventHtml +
-    `</section>`;
+    eventHtml);
   const explanation =
-    `<section class="review-block" data-review-block="evidence-explanation">` +
-    `<h4>保守解释</h4>` +
-    `<p>总误差只在与有效真值比较时可用；误差尖峰与窗口事件相邻不等于因果，不据此判断故障根因。` +
-    `请结合下方原始输入、实际消费、遥测与 ESKF 同帧记录人工核对。</p>` +
-    `<p class="dim">证据点算法：按 (t, seq) 排序，排除 totalDeg 为 null、NaN 或 Infinity 的帧，` +
-    `取比前后有效邻帧都大的严格局部峰值，并始终加入全局最大误差点。</p>` +
-    `<p class="dim">观测与门控的既有说明可通过「解读文档」打开。</p>` +
-    `</section>`;
+    block("evidence-explanation", "保守解释",
+    `<p>误差尖峰与事件相邻不等于因果，不据此判断故障根因。请核对同帧输入与遥测。</p>` +
+    `<p class="dim">证据点按时间和序号排序，取有效误差的严格局部峰值和全局最大值。</p>`);
 
   const truthKind = TRUTH_KIND_LABELS[frame.truth.kind];
   const truth = frame.truth.q
     ? `真值四元数：${quatText(frame.truth.q)}（世界系←机体系）`
     : `无真值四元数（${truthKind}）；不渲染真值幻影。`;
   const euler = qToEuler(frame.estimate.q);
+  const mag = (v: V3) => frame.input.raw.hasMag === false ? "不可用" : `${fmtVec(v)} μT`;
+  const imu = (label: string, sample: ReviewFrame["input"]["consumed"]) =>
+    `<p class="mono"><b>${label}</b> 陀螺 ${fmtVec(sample.gyro)} rad/s · 加计 ${fmtVec(sample.accel)} m/s² · 磁 ${mag(sample.mag)}</p>`;
   const times = frame.input.raw.times
     ? `<p class="dim">通道时间戳：陀螺 ${fmt(frame.input.raw.times.gyro)} s · ` +
       `加计 ${fmt(frame.input.raw.times.accel)} s · 磁 ${fmt(frame.input.raw.times.mag)} s</p>`
-    : `<p class="dim">通道时间戳：未记录（透传快路径，不补成当前时间）。</p>`;
+    : `<p class="dim">通道时间戳：不可用（未记录）。</p>`;
 
   return (
     status +
     evidenceFacts +
     explanation +
-    `<section class="review-block" data-review-block="frame">` +
-    `<h4>帧</h4>` +
-    `<p class="mono">运行 #${frame.runId} · seq ${frame.seq} · t=${fmt(frame.t)} s</p>` +
-    `</section>` +
-    `<section class="review-block" data-review-block="truth">` +
-    `<h4>真值</h4>` +
+    block("frame", "帧",
+    `<p class="mono">运行 #${frame.runId} · seq ${frame.seq} · t=${fmt(frame.t)} s</p>`) +
+    block("truth", "真值",
     `<p>参考类型：${escapeHtml(truthKind)}（${escapeHtml(frame.truth.kind)}）</p>` +
-    `<p class="mono">${truth}</p>` +
-    `</section>` +
-    `<section class="review-block" data-review-block="estimate">` +
-    `<h4>当前算法姿态</h4>` +
+    `<p class="mono">${truth}</p>`) +
+    block("estimate", "当前算法姿态",
     `<p>算法：${escapeHtml(ESTIMATOR_LABELS[frame.estimate.id])}（${escapeHtml(frame.estimate.id)}）</p>` +
     `<p class="mono">四元数：${quatText(frame.estimate.q)}（世界系←机体系）</p>` +
     `<p class="mono">欧拉角（ZYX，°）：横滚 ${fmt(euler.roll * DEG, 2)} · ` +
-    `俯仰 ${fmt(euler.pitch * DEG, 2)} · 偏航 ${fmt(euler.yaw * DEG, 2)}</p>` +
-    `</section>` +
-    `<section class="review-block" data-review-block="errors">` +
-    `<h4>误差</h4>` +
+    `俯仰 ${fmt(euler.pitch * DEG, 2)} · 偏航 ${fmt(euler.yaw * DEG, 2)}</p>`) +
+    block("errors", "误差",
     `<p class="mono">总误差 ${errorText(frame.errors.totalDeg)} · ` +
-    `倾角 ${errorText(frame.errors.tiltDeg)} · 偏航 ${errorText(frame.errors.yawDeg)}</p>` +
-    `</section>` +
-    `<section class="review-block" data-review-block="input">` +
-    `<h4>输入（原始 / 实际消费）</h4>` +
-    `<p class="mono"><b>原始</b> 陀螺 ${fmtVec(frame.input.raw.gyro)} rad/s · ` +
-    `加计 ${fmtVec(frame.input.raw.accel)} m/s² · 磁 ${fmtVec(frame.input.raw.mag)} μT</p>` +
-    `<p class="mono"><b>实际消费</b> 陀螺 ${fmtVec(frame.input.consumed.gyro)} rad/s · ` +
-    `加计 ${fmtVec(frame.input.consumed.accel)} m/s² · 磁 ${fmtVec(frame.input.consumed.mag)} μT</p>` +
-    times +
-    `</section>` +
-    `<section class="review-block" data-review-block="telemetry">` +
-    `<h4>遥测</h4>` +
-    `<p class="mono">修正角速度 correction：${fmtVec(frame.telemetry.correction)} rad/s（机体系）</p>` +
-    `<p class="mono">算法总角速度 rate：${fmtVec(frame.telemetry.rate)} rad/s · ` +
-    `原始陀螺 rawGyro：${fmtVec(frame.telemetry.rawGyro)} rad/s</p>` +
-    `<p class="mono">加计模长 ${fmt(frame.telemetry.accelNorm, 2)} m/s² · ` +
-    `加计有效 ${acceptedText(frame.telemetry.accelValid)} · ` +
-    `磁有效 ${acceptedText(frame.telemetry.magValid)}</p>` +
-    `<p class="mono">加计观测状态 ${observationText(frame.telemetry.accelState, frame.telemetry.accelAccepted, frame.telemetry.accelReasonCode)} · ` +
-    `磁观测状态 ${observationText(frame.telemetry.magState, frame.telemetry.magAccepted, frame.telemetry.magReasonCode)}</p>` +
-    `</section>`
+    `倾角 ${errorText(frame.errors.tiltDeg)} · 偏航 ${errorText(frame.errors.yawDeg)}</p>`) +
+    block("input", "输入（原始 / 实际消费）",
+    `<p class="mono">${reviewInputTimes(frame)}${frame.input.raw.gyroSaturated ? " · 陀螺仪削顶" : ""}</p>` +
+    imu("原始", frame.input.raw) + imu("实际消费", frame.input.consumed) +
+    times) +
+    block("telemetry", "遥测", frame.aligned
+      ? "<p>粗对准已重置遥测，观测状态与协方差不可用。</p>"
+      : `<p class="mono">修正角速度 correction：${fmtVec(telemetry.correction)} rad/s（机体系）</p>` +
+    `<p class="mono">算法总角速度 rate：${fmtVec(telemetry.rate)} rad/s · ` +
+    `原始陀螺 rawGyro：${fmtVec(telemetry.rawGyro)} rad/s</p>` +
+    `<p class="mono">加计模长 ${fmt(telemetry.accelNorm, 2)} m/s² · ` +
+    `加计有效 ${acceptedText(telemetry.accelValid)} · ` +
+    `磁有效 ${acceptedText(telemetry.magValid)}</p>` +
+    `<p class="mono">加计观测状态 ${observationText(telemetry.accelState, telemetry.accelAccepted, telemetry.accelReasonCode)} · ` +
+    `磁观测状态 ${observationText(telemetry.magState, telemetry.magAccepted, telemetry.magReasonCode)}</p>`) +
+    mahonyWorkedHtml(frame)
   );
 }
 
@@ -644,20 +617,9 @@ export function mountReviewPanel(root: HTMLElement, deps: ReviewPanelDeps): Revi
   wrap.append(head, status, body);
   root.replaceChildren(wrap);
 
-  // 面板自己保留最后交给场景的帧，仅用于渲染；状态机仍是唯一的选择来源。
-  let lastFrame: ReviewFrame | null = null;
-  const controller = createReviewPanelController({
-    ...deps,
-    enterReview(next: ReviewFrame): void {
-      lastFrame = next;
-      deps.enterReview(next);
-    },
-    exitReview(): void {
-      lastFrame = null;
-      deps.exitReview();
-    },
-  });
+  const controller = createReviewPanelController(deps);
 
+  let renderedBody = "";
   const render = (): void => {
     const state = controller.state();
     toggleButton.textContent = state.active ? "实时" : "回看模式";
@@ -673,11 +635,8 @@ export function mountReviewPanel(root: HTMLElement, deps: ReviewPanelDeps): Revi
     exitButton.disabled = !state.active;
     docsButton.disabled = !state.hasFrame || !deps.openDocs;
     const evidence = controller.evidence();
-    body.innerHTML = reviewPanelBodyHtml(
-      state.hasFrame ? lastFrame : null,
-      state.note,
-      evidence.events,
-    );
+    const html = reviewPanelBodyHtml(evidence.frame, evidence.note, evidence.events);
+    if (html !== renderedBody) body.innerHTML = renderedBody = html;
   };
 
   const api: ReviewPanelApi = {

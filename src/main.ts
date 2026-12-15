@@ -64,7 +64,7 @@ import { drawInsMap, fmtMeters } from "./ui/ins-view";
 import { b64urlDecode, b64urlEncode } from "./ui/b64";
 import { parseImuCsv, type ReplayFrame, type ReplayParseResult } from "./core/replay";
 import type { LogRow, RawRow } from "./core/csv-export";
-import { SolveLoop } from "./core/solve-loop";
+import { SolveLoop, type SolveContext } from "./core/solve-loop";
 import { ReplayPlayer } from "./core/replay-player";
 import { pushBounded } from "./core/serial-queue";
 import { ReconnectPolicy } from "./core/reconnect";
@@ -123,7 +123,8 @@ import type { ComparisonApplyResult, ComparisonPanelApi, ComparisonPanelSnapshot
 import type { TaskDescriptor, TaskStripApi } from "./ui/task-strip";
 import type { LearningPanelApi } from "./ui/learning-panel";
 import type { PredictionAnswer } from "./ui/learning-activities";
-import type { TelemetryDiagnosticsApi } from "./ui/telemetry-diagnostics";
+import type { ReviewOverride, TelemetryDiagnosticsApi } from "./ui/telemetry-diagnostics";
+import type { Workspace } from "./ui/workspace-ui";
 import type { ReportPanelApi } from "./ui/report-panel-ui";
 import batchWorkerUrl from "virtual:worker-url/batch";
 import {
@@ -135,6 +136,12 @@ import {
   type DataSourceState,
   type ReferenceKind,
 } from "./core/data-source";
+
+function syncVisualWidth(): void {
+  document.documentElement.dataset.visualNarrow = String((window.visualViewport?.width ?? innerWidth) <= 960);
+}
+syncVisualWidth();
+window.visualViewport?.addEventListener("resize", syncVisualWidth);
 
 const H = 1 / 500; // 仿真/解算步长
 const LOG_DT = 0.04; // 曲线记录间隔
@@ -361,13 +368,17 @@ function bumpConfigRevision(): void {
 }
 const onConfigEdit = (ev: Event): void => {
   const el = ev.target;
-  if ((el instanceof HTMLInputElement || el instanceof HTMLSelectElement) && el.closest("#panel")) bumpConfigRevision();
+  if ((el instanceof HTMLInputElement || el instanceof HTMLSelectElement) && el.closest("#panel")) {
+    bumpConfigRevision();
+    if (driftRun !== null && el.matches("#imu-gyro-range,#scenario-select,#loop-toggle,#solve-rate")) invalidateDrift();
+  }
 };
 document.addEventListener("input", onConfigEdit, false);
 document.addEventListener("change", onConfigEdit, false);
 
 /* C/D：诊断服务与 ESKF 单步快照（服务未接线时全部为空，零每帧成本） */
 let diagnosticsApi: TelemetryDiagnosticsApi | null = null;
+let displayReview: ReviewOverride | null = null;
 let latestKalmanStep: Parameters<NonNullable<KalmanEstimator["diagnostics"]>>[0] | null = null;
 
 const state = {
@@ -383,7 +394,7 @@ const state = {
   simTime: 0,
   channel: 0,
   attVisible: [true, true, true, true, true, true],
-  errVisible: [true, true, true, true, true, true],
+  errVisible: ests.map(() => true),
   errVisibleB: [false, false, false, false],
   lastImu: null as ImuSample | null,
   /** 离线日志携带的外部真值姿态（当前帧）；仅在 referenceKind=external 时作为误差基准 */
@@ -408,7 +419,7 @@ function setSimControlsDisabled(disabled: boolean): void {
     //  · replay-file：回放中要能再导入另一份日志（按钮是程序化点击它的，
     //    禁用会让 click() 静默失效——实测踩到过）
     if (el.id === "replay-apply-cal" && replayActive()) continue; // 由日志是否已校准决定，而不是由模拟模式决定
-    if (el.id === "serial-mounting" || el.id === "replay-speed" || el.id === "replay-file") continue;
+    if (el.id === "raw-record-toggle" || el.id === "serial-mounting" || el.id === "replay-speed" || el.id === "replay-file") continue;
     el.disabled = disabled;
   }
   // 解算频率只对模拟模式有意义（真实模式跟固件 tick 走），真实模式下禁用免得误导
@@ -483,6 +494,7 @@ function applyDataSourceSemantics(): void {
   const kind = currentReferenceKind();
   truthSeries.label = kind === "groundTruth" ? "模拟真值" : kind === "external" ? "外部真值" : "Mahony 基准";
   if (truthName) truthName.textContent = truthSeries.label;
+  if (truthChip) truthChip.dataset.series = truthSeries.label;
 }
 $("btn-serial").addEventListener("dblclick", (e) => e.preventDefault());
 
@@ -547,6 +559,8 @@ $("ab-toggle").addEventListener("change", () => {
   else {
     abState.clones = [];
     solveLoop?.setSecondary(abState.clones);
+    state.errVisibleB.fill(false);
+    applyVisibility();
   }
 });
 $("btn-ab-snapshot").addEventListener("click", () => {
@@ -632,13 +646,19 @@ function rebuildImuLegend(): void {
   ];
   imuLegend = buildLegend($("imu-legend"), defs, imuVisible, () => {
     applyImuTab();
-    imuLegend.chips.forEach((c, i) => c.classList.toggle("off", !imuVisible[imuLegend.indices[i]]));
+    imuLegend.chips.forEach((c, i) => syncChip(c, imuVisible[imuLegend.indices[i]]));
   }, indices);
-  imuLegend.chips.forEach((c, i) => c.classList.toggle("off", !imuVisible[imuLegend.indices[i]]));
+  imuLegend.chips.forEach((c, i) => syncChip(c, imuVisible[imuLegend.indices[i]]));
 }
 
 // 原始记录（切换通道时不丢历史）；快照类型与 CSV 序列化在 core/csv-export.ts。
 const logRows: LogRow[] = [];
+const driftReading = $("tour-drift");
+let driftRun: number | null = null;
+function invalidateDrift(): void {
+  driftRun = null;
+  if (!driftReading.hidden) driftReading.textContent = "实验条件已变，请重新进入本步。";
+}
 /** 记录窗口上限与一次裁剪量（导出弹窗会据此提示「更早的行已丢弃」） */
 const LOG_ROW_CAP = 850;
 const LOG_ROW_TRIM = 100;
@@ -647,24 +667,44 @@ const LOG_ROW_TRIM = 100;
 const RAW_ROW_CAP = 30000; // ≈ 60 s @500 Hz
 const RAW_ROW_TRIM = 5000;
 /** `sourceCalibrated`：本段全帧记录里的读数是否本来就是校准后读数（回放校准日志时为真） */
-const rawRecord = { on: false, rows: [] as RawRow[], sourceCalibrated: false };
+const rawRecord = { on: false, rows: [] as RawRow[], sourceCalibrated: false, dropped: 0, saved: false, reference: "none" as ReferenceKind };
+let logDropped = 0;
+const pendingRaw: (typeof rawRecord)[] = [];
+const pendingFull = () => pendingRaw.reduce((n, r) => n + r.rows.length, 0) >= RAW_ROW_CAP;
+function endRecording(): void {
+  if (rawRecord.rows.length && !rawRecord.saved) {
+    pendingRaw.push({ ...rawRecord });
+    if (pendingFull()) {
+      rawRecord.on = $<HTMLInputElement>("raw-record-toggle").checked = false;
+      toast("待导出数据已满，全帧采集暂停。请从「导出 CSV」保存上一段。", "#fbbf24");
+    } else toast("上一段全帧记录仍在「导出 CSV」中，请在离开前导出。", "#fbbf24");
+  }
+  rawRecord.rows = [];
+  rawRecord.dropped = 0;
+}
+function allowClear(): boolean {
+  return !rawRecord.rows.length || rawRecord.saved || confirm(`当前有 ${rawRecord.rows.length} 帧全帧 IMU 尚未导出。确定结束本轮？取消可保留现场，先点「导出 CSV」保存全帧。`);
+}
 function recordRaw(t: number, sample: ImuSample): void {
   if (!rawRecord.on) return;
-  // 语义中途变化（例如记录中导入了一份 `# imu=calibrated` 的日志）：一份文件里混着
-  // 「原始」和「校准后」两种读数，回放时无论标哪个都是错的。清空重记，只保留一种语义。
   const calibrated = sourceReadingsCalibrated();
-  if (calibrated !== rawRecord.sourceCalibrated) {
-    rawRecord.rows.length = 0;
-    rawRecord.sourceCalibrated = calibrated;
-    toast(`读数语义变为「${calibrated ? "校准后" : "原始"}」——记录清空重记，避免混语义`, "#fbbf24");
-  }
+  if (calibrated !== rawRecord.sourceCalibrated) endRecording();
+  if (!rawRecord.on) return;
+  if (!rawRecord.rows.length) rawRecord.reference = currentReferenceKind();
+  rawRecord.sourceCalibrated = calibrated;
+  rawRecord.saved = false;
   rawRecord.rows.push({
     t,
     gyro: [...sample.gyro],
     accel: [...sample.accel],
     mag: [...sample.mag],
+    hasMag: sample.hasMag,
+    qTrue: state.real ? state.externalTruth ?? undefined : { ...world.q },
   });
-  if (rawRecord.rows.length > RAW_ROW_CAP) rawRecord.rows.splice(0, RAW_ROW_TRIM);
+  if (rawRecord.rows.length > RAW_ROW_CAP) {
+    rawRecord.rows.splice(0, RAW_ROW_TRIM);
+    rawRecord.dropped += RAW_ROW_TRIM;
+  }
 }
 /** 当前源读数是否已是校准后读数（只有「日志声明 imu=calibrated 的回放」是） */
 function sourceReadingsCalibrated(): boolean {
@@ -673,6 +713,10 @@ function sourceReadingsCalibrated(): boolean {
 $("raw-record-toggle")?.addEventListener("change", () => {
   const on = ($("raw-record-toggle") as HTMLInputElement).checked;
   rawRecord.on = on;
+  if (on && pendingFull()) {
+    rawRecord.on = $<HTMLInputElement>("raw-record-toggle").checked = false;
+    return toast("请先从「导出 CSV」保存暂存记录。", "#fbbf24");
+  }
   if (on) {
     // 每次开启都重新标定语义：中途切换数据源（模拟→校准日志回放）时，同一个开关
     // 记录的东西已经不是同一类读数了，导出标注必须跟着变。
@@ -747,15 +791,22 @@ function logRow(): void {
     err: errA,
     quats: ests.map((e) => ({ ...e.q })),
     qTrue: { ...refQ },
-    imu: src ? { gyro: [...src.gyro], accel: [...src.accel], mag: [...src.mag], times: src.times } : null,
+    imu: src ? { gyro: [...src.gyro], accel: [...src.accel], mag: [...src.mag], times: src.times, hasMag: src.hasMag } : null,
     // 逐行冻结「当时实际喂给估计器的读数」：取自 onSolve 快照，导出只序列化，绝不事后重算标定
     imuConsumed: consumedSnapshotFor(state.simTime),
     /** 该消费值对应的解算时刻（秒）：与行时刻之差说明「这一行复用了几十毫秒前的解算输入」 */
     consumedSolveT: Number.isFinite(lastSolveInput.t) ? lastSolveInput.t : NaN,
     sourceCalibrated: sourceReadingsCalibrated(),
   };
+  // 直接取本轮曲线的 10 s 样本，晚些阅读也不会变成当前值或历史峰值。
+  if (driftRun === solveRunId && !state.real && Math.abs(row.t - 10) < 1e-8) {
+    driftReading.textContent = `10 s · 纯陀螺仪积分总误差 ${errA[0].toFixed(2)}°`;
+  }
   logRows.push(row);
-  if (logRows.length > LOG_ROW_CAP) logRows.splice(0, LOG_ROW_TRIM);
+  if (logRows.length > LOG_ROW_CAP) {
+    logRows.splice(0, LOG_ROW_TRIM);
+    logDropped += LOG_ROW_TRIM;
+  }
   logInsTrail();
   attChart.push(state.simTime, channelValues(row, state.channel));
   // 误差图 9 通道：前 5 = A 组（活参数），后 4 = B 组（快照参数，A/B 关闭时为 NaN 不画）
@@ -829,6 +880,7 @@ function rebuildAttChart(): void {
   for (const row of logRows) {
     attChart.push(row.t, channelValues(row, state.channel));
   }
+  if (displayReview) attChart.setCursor(displayReview.t);
 }
 
 // ---------- 图例 ----------
@@ -865,6 +917,7 @@ function buildLegend(
     chip.className = "legend-chip";
     chip.setAttribute("aria-pressed", "true");
     if (d.id) chip.dataset.est = d.id;
+    chip.dataset.series = d.label;
     const dot = document.createElement("span");
     dot.className = "dot";
     dot.style.background = d.color;
@@ -901,7 +954,7 @@ const errLegend = buildLegend(
 );
 const errLegendB = buildLegend(
   $("err-legend-b"),
-  AB_TARGETS().map((e) => ({ id: `${e.id}-b`, label: `${e.label} B`, color: abAlpha(e.color) })),
+  AB_TARGETS().map((e) => ({ id: `${e.id}-b`, label: `${e.label} ·B`, color: abAlpha(e.color) })),
   state.errVisibleB,
   () => applyVisibility(),
 );
@@ -953,6 +1006,7 @@ function applyPalette(key: PaletteKey): void {
 function syncChip(chip: HTMLButtonElement, on: boolean): void {
   chip.classList.toggle("off", !on);
   chip.setAttribute("aria-pressed", String(on));
+  chip.title = on ? `${chip.dataset.series ?? "该算法"}：点击隐藏` : `${chip.dataset.series ?? "该算法"}：已隐藏，点击恢复`;
 }
 
 /** 用户勾选 → 图表可见性；同时同步图例芯片的置灰状态 */
@@ -1024,21 +1078,28 @@ function bindSlider(
     input.style.setProperty("--fill", `${(((v - min) / (max - min)) * 100).toFixed(2)}%`);
   };
 
+  // 纯陀螺只看陀螺与采样链的实值变化，含预设静默写入，忽略等值步距提交。
+  let committed = input.valueAsNumber;
   const commit = (raw: number): void => {
     const v = quantize(raw);
+    if (driftRun !== null && v !== committed && /^imu-(gyro-|delay|bandwidth|sample-rate)/.test(id)) invalidateDrift();
+    committed = v;
     apply(v);
     render(v);
   };
 
   input.addEventListener("input", () => commit(parseFloat(input.value)));
 
+  // 提交数字和步距后走滑杆的同一条事件路径，任务条与诊断收到量化后的值。
+  const commitEdit = (raw: number): void => {
+    input.value = String(quantize(raw));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
   if (num) {
-    const commitNumber = () => commit(parseFloat(num.value));
-    num.addEventListener("change", commitNumber);
+    num.addEventListener("change", () => commitEdit(parseFloat(num.value)));
     num.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        commitNumber();
         num.blur();
         return;
       }
@@ -1052,10 +1113,10 @@ function bindSlider(
     const commitStep = () => {
       const raw = parseFloat(stepBox.value);
       const step = Number.isFinite(raw) ? Math.min(stepMax, Math.max(stepMin, raw)) : baseStep;
+      const previous = input.valueAsNumber;
       input.step = String(step);
       stepBox.value = String(step);
-      // 步距变了之后，把当前值对齐到新网格上
-      commit(parseFloat(input.value));
+      commitEdit(previous);
     };
     stepBox.addEventListener("change", commitStep);
     stepBox.addEventListener("keydown", (e) => {
@@ -1814,20 +1875,25 @@ function enterSandbox(): void {
     toast("真实 IMU 模式下沙盒停用——先断开串口", "#f85149");
     return;
   }
-  setSelectValue("scenario-select", "composite");
-  setSelectValue("imu-preset", "custom");
-  setSliderValue("imu-gyro-bias", 1);
-  setSliderValue("imu-gyro-noise", 0.3);
-  setSliderValue("imu-lin-accel", 2);
-  setSliderValue("imu-vibration", 0.5);
-  setSliderValue("imu-mag-disturb", 0.3);
-  setCheckValue("mag-enable", true);
-  setCheckValue("telemetry-toggle", true);
-  setCheckValue("init-offset-toggle", true);
-  setCheckValue("ab-toggle", true); // 沙盒里 A/B 快照 = 进入前的参数，随改随比
-  setDocsOpen(false);
-  applyView("attitude");
-  resetSim();
+  taskStripApi?.beginProgrammatic();
+  try {
+    setSelectValue("scenario-select", "composite");
+    setSelectValue("imu-preset", "custom");
+    setSliderValue("imu-gyro-bias", 1);
+    setSliderValue("imu-gyro-noise", 0.3);
+    setSliderValue("imu-lin-accel", 2);
+    setSliderValue("imu-vibration", 0.5);
+    setSliderValue("imu-mag-disturb", 0.3);
+    setCheckValue("mag-enable", true);
+    setCheckValue("telemetry-toggle", true);
+    setCheckValue("init-offset-toggle", true);
+    setCheckValue("ab-toggle", true); // 沙盒里 A/B 快照 = 进入前的参数，随改随比
+    setDocsOpen(false);
+    applyView("attitude");
+    resetSim();
+  } finally {
+    taskStripApi?.endProgrammatic();
+  }
   toast("沙盒模式已就绪：所有参数随便动，B 组虚线是进入时的参数快照");
 }
 
@@ -1895,11 +1961,22 @@ function resetExperimentBaseline(): void {
   }
 }
 
-function applyExperiment(spec: ExperimentSpec): void {
-  if (state.real) {
-    toast("真实 IMU 模式下模拟参数已停用——先断开串口再运行实验", "#f85149");
-    return;
+function experimentProblem(spec: ExperimentSpec): string {
+  if (state.real) return "请先退出回放或断开设备，再运行模拟实验。";
+  if (spec.view) return "";
+  // 装载前检查显式预设和隐式基线，避免清空现场后才发现滑杆无法还原数值。
+  for (const el of document.querySelectorAll<HTMLInputElement>("#panel input[type=range]")) {
+    const v = spec.sliders?.[el.id] ?? (el.closest(".section-imu,.section-scenario") ? Number(el.defaultValue) : null);
+    if (v !== null && quantizeSliderValue(v, +el.min, +el.max, +el.step) !== v) {
+      return `步距无法还原预设，请先调整 ${el.id} 的步距（目标值 ${v}）。`;
+    }
   }
+  return "";
+}
+
+function applyExperiment(spec: ExperimentSpec, fromTour = false): void {
+  const problem = experimentProblem(spec);
+  if (problem) throw new Error(problem);
   // 顺序：基线复位 → 剧本 → 滑块 → 开关（A/B 快照需在参数就位后）→ 视图 → 重置
   const abWasOn = abState.on; // 基线会把 A/B 复位为关闭：必须明说，否则"参数对比中"的实验语义含混
   taskStripApi?.beginProgrammatic();
@@ -1925,13 +2002,13 @@ function applyExperiment(spec: ExperimentSpec): void {
   document.querySelectorAll<HTMLButtonElement>("#experiment-list button").forEach((b) => {
     b.classList.toggle("active", b.dataset.exp === spec.id);
   });
-  setTaskContext({
+  if (!fromTour) setTaskContext({
     kind: "experiment",
     id: spec.id,
     title: `实验：${spec.name}`,
     conditions: `实验库基线 · 种子 ${experimentConfig.seed} · 场景 ${spec.selects?.["scenario-select"] ?? "沿用当前"}`,
     variable: "实验声明的参数组（不是单变量对照）",
-    observe: spec.observe,
+    observe: spec.observe.replace(/<[^>]+>/g, ""),
     next: "先看曲线与读数；要做因果对照，打开「单变量对照」冻结同一配置后只改一个变量。",
     allowedIds: [
       ...Object.keys(spec.sliders ?? {}),
@@ -2024,7 +2101,7 @@ function parseTourCatalog(raw: unknown): TourStep[] {
 }
 
 async function fetchCatalog<T>(file: string, parse: (raw: unknown) => T[]): Promise<T[]> {
-  const url = new URL(`data/${file}`, document.baseURI).href;
+  const url = new URL(`data/${file}?v=7`, document.baseURI).href;
   // no-cache：拿到最新目录；离线时由 Service Worker 的 CORE 缓存兜底。
   const res = await fetch(url, { cache: "no-cache" });
   if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
@@ -2069,7 +2146,7 @@ function buildExperimentList(): void {
     btn.className = "exp-chip";
     btn.dataset.exp = spec.id;
     btn.innerHTML = `<span class="exp-name">${spec.name}</span><span class="exp-tag">${spec.tag}</span>`;
-    btn.addEventListener("click", () => applyExperiment(spec));
+    btn.addEventListener("click", () => void applyExperimentById(spec.id).catch(e => toast(e.message, "#f85149")));
     list.appendChild(btn);
   }
 }
@@ -2081,8 +2158,41 @@ function nlToBr(text: string): string {
   return text.split(String.fromCharCode(10)).join("<br />");
 }
 
-/** 每道题的进度：装载时刻 + 是否已通过（会话内有效，重置仿真不清零） */
-const challengeState = new Map<string, { startedAt: number; passed: boolean }>();
+/** 通过记录跨轮保留，正在评分的现场只有一个。 */
+const passedChallenges = new Set<string>();
+let challengeRun: { spec: ChallengeSpec; runId: number; changed: string } | null = null;
+const challengeFixed = document.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
+  ".section-imu input[type=range],#imu-gyro-range,#scenario-select,#mag-enable,#mag-mode,#gate-deg,#gate-mag,#gate-recovery,#gate-toggle," +
+  "#kalman-gate,#kalman-reset-cov,#loop-toggle,#ab-toggle,#accelcal-apply,#magcal-apply",
+);
+
+/** 装载时也要核对步距量化后的实值。一旦混入其他工况，调回原值不能复用累计误差。 */
+function checkChallengeConditions(): void {
+  const run = challengeRun;
+  if (!run || run.changed || run.runId !== solveRunId || archiveProbeDepth) return;
+  const c = run.spec;
+  for (const el of challengeFixed) {
+    const id = el.id;
+    if (id === "magcal-apply" && c.id === "mag-tune") continue;
+    const expected = c.sliders?.[id] ?? c.checks?.[id] ?? c.selects?.[id] ?? baselineDefaultOf(el);
+    const actual = el.type === "checkbox" ? (el as HTMLInputElement).checked : el.value;
+    if (el.type === "range" ? Number(actual) !== Number(expected) : actual !== expected) {
+      run.changed = el.getAttribute("aria-label") || el.labels?.[0]?.textContent?.trim() || id;
+      break;
+    }
+  }
+}
+// 捕获不冒泡的程序化写入。数值框回车、预设和校准按钮也可能改动多个控件。
+for (const type of ["input", "change", "keydown", "click"]) $("panel").addEventListener(type, checkChallengeConditions, true);
+
+function challengeIssue(c: ChallengeSpec): string {
+  if (state.real) return "仅限模拟模式";
+  if (!challengeRun) return "未开始";
+  if (challengeRun.spec !== c) return "不是当前题";
+  if (challengeRun.runId !== solveRunId) return "本轮已重置";
+  checkChallengeConditions();
+  return challengeRun.changed ? "固定工况已改变" : "";
+}
 
 /** 评分需要足够样本，否则「刚点开始就结算」也能过 */
 const CHALLENGE_MIN_SAMPLES = 375; // 25 Hz × 15 s
@@ -2094,13 +2204,19 @@ function challengeEstIndex(id: string): number {
 /** 一键装载现场（复用实验库那套 setter 与基线复位，保证可复现） */
 function startChallenge(c: ChallengeSpec): void {
   if (state.real) {
-    toast("真实 IMU / 回放模式下挑战停用——那时没有真值，评分口径不成立", "#f85149");
+    toast("整定挑战仅限模拟模式", "#f85149");
     return;
   }
   const abWasOn = abState.on; // 基线会关闭 A/B：挑战评分读的是 A 组「本轮评测」，必须说清
+  challengeRun = null;
   taskStripApi?.beginProgrammatic();
   try {
     resetExperimentBaseline();
+    // 隔离前一轮档案和校准，不清除已拟合的模型。第三题可在开始后应用磁校准。
+    applyNonUiTunings(DEFAULT_EXPERIMENT_CONFIG);
+    solveLoop.autoCoarseAlign = true;
+    setCheckValue("accelcal-apply", false);
+    setCheckValue("magcal-apply", false);
     for (const [id, v] of Object.entries(c.selects ?? {})) setSelectValue(id, v);
     for (const [id, v] of Object.entries(c.sliders ?? {})) setSliderValue(id, v);
     for (const [id, v] of Object.entries(c.checks ?? {})) setCheckValue(id, v);
@@ -2108,7 +2224,13 @@ function startChallenge(c: ChallengeSpec): void {
   } finally {
     taskStripApi?.endProgrammatic();
   }
-  challengeState.set(c.id, { startedAt: state.simTime, passed: challengeState.get(c.id)?.passed ?? false });
+  challengeRun = { spec: c, runId: solveRunId, changed: "" };
+  updateChallengeUi();
+  if (challengeRun.changed) {
+    $("challenge-note").classList.add("hidden");
+    toast(`固定工况未装载，请检查「${challengeRun.changed}」步距后重新开始`, "#fbbf24");
+    return;
+  }
   const note = document.getElementById("challenge-note");
   if (note) {
     note.classList.remove("hidden");
@@ -2126,57 +2248,65 @@ function startChallenge(c: ChallengeSpec): void {
     id: c.id,
     title: `挑战：${c.name}`,
     conditions: c.scene,
-    variable: "把面板参数调到目标阈值以内（题目不指定唯一路径）",
-    observe: `${c.goal}；至少积累 15 秒样本后才允许结算。`,
-    next: "调参 → 看误差曲线与当前 RMSE → 跑够 15 秒后点「结算」。",
-    allowedIds: [
-      ...Object.keys(c.sliders ?? {}),
-      ...Object.keys(c.checks ?? {}),
-      ...Object.keys(c.selects ?? {}),
-    ],
+    variable: "调本题提示中的参数，保持工况不变。",
+    observe: `${c.goal}。评分用本轮累计 RMSE。`,
+    next: "可暂停调参。仿真满 15 秒后点「结算」，换工况或重置后请重新开始。",
+    allowedIds: Object.keys(c.sliders ?? {}).filter((id) => id.startsWith(`${c.grade.est}-`)),
   });
   toast(`挑战已装载：${c.name} —— 调参数，跑够 15 秒后结算`);
 }
 
+// 仅在两位小数会把超限显示成达标时补足精度，评分始终用原值。
+function challengeScore(rmse: number, limit: number): string {
+  const rounded = rmse.toFixed(2);
+  if (rmse <= limit || Number(rounded) > limit) return rounded;
+  return Number(rmse.toFixed(4)) > limit ? rmse.toFixed(4) : `略高于 ${rounded}`;
+}
+
 /** 结算：读该算法的 RMSE，与阈值比较 */
 function settleChallenge(c: ChallengeSpec): void {
+  const issue = challengeIssue(c);
+  if (issue) {
+    updateChallengeUi();
+    const field = challengeRun?.spec === c && challengeRun.changed;
+    toast(`${issue}${field ? `（${field}）` : ""}，请点本题「开始」`, "#fbbf24");
+    return;
+  }
   const idx = challengeEstIndex(c.grade.est);
   const sum = metricsA[idx]?.summary();
   const label = ests[idx]?.label ?? c.grade.est;
-  if (state.real) {
-    toast("真实模式没有真值基准，挑战评分不适用", "#f85149");
-    return;
-  }
   if (!sum || sum.n < CHALLENGE_MIN_SAMPLES) {
     toast(`样本不够（${sum?.n ?? 0} / ${CHALLENGE_MIN_SAMPLES}）——让仿真跑够 15 秒再结算`, "#fbbf24");
     return;
   }
   const passed = sum.rmse <= c.grade.limit;
-  const rec = challengeState.get(c.id) ?? { startedAt: 0, passed: false };
-  challengeState.set(c.id, { ...rec, passed: rec.passed || passed });
+  const score = challengeScore(sum.rmse, c.grade.limit);
+  const gap = sum.rmse - c.grade.limit;
+  if (passed) passedChallenges.add(c.id);
   const note = document.getElementById("challenge-note");
   if (note) {
     note.classList.remove("hidden");
     note.innerHTML =
-      `<b>${c.name}</b> 结算：${label} RMSE <span class="mono">${sum.rmse.toFixed(2)}°</span> / 阈值 ` +
+      `<b>${c.name}</b> 结算：${label} RMSE <span class="mono">${score}°</span> / 阈值 ` +
       `<span class="mono">${c.grade.limit.toFixed(2)}°</span> ` +
-      (passed ? `<b style="color:#7ee787">通过 ✅</b>` : `<b style="color:#fbbf24">未达标</b>（差 ${(sum.rmse - c.grade.limit).toFixed(2)}°）`) +
+      (passed ? `<b style="color:#7ee787">通过 ✅</b>` : `<b style="color:#fbbf24">未达标</b>（差 ${gap < 0.005 ? gap.toPrecision(2) : gap.toFixed(2)}°）`) +
       `<br /><span class="dim">提示：</span>${nlToBr(c.hint)}`;
   }
   updateChallengeUi();
-  toast(passed ? `通过：${c.name}（RMSE ${sum.rmse.toFixed(2)}°）` : `未达标：RMSE ${sum.rmse.toFixed(2)}° > ${c.grade.limit}°`, passed ? "#7ee787" : "#fbbf24");
+  toast(passed ? `通过：${c.name}（RMSE ${score}°）` : `未达标：RMSE ${score}°（目标 ≤ ${c.grade.limit}°）`, passed ? "#7ee787" : "#fbbf24");
 }
 
 function updateChallengeUi(): void {
-  const passed = CHALLENGES.filter((c) => challengeState.get(c.id)?.passed).length;
+  const passed = passedChallenges.size;
   const sum = document.getElementById("sum-challenge");
   if (sum) sum.textContent = `${passed} / ${CHALLENGES.length} 通过`;
-  // 每道题旁边实时显示当前 RMSE，省得来回看评测表
+  // 只在当前题、当前轮、固定工况均有效时显示实时分数。
   for (const c of CHALLENGES) {
     const el = document.getElementById(`ch-live-${c.id}`);
     if (!el) continue;
-    const s = metricsA[challengeEstIndex(c.grade.est)]?.summary();
-    el.textContent = s && s.n > 0 ? `现在 ${s.rmse.toFixed(2)}° / 目标 ${c.grade.limit}°` : "尚未采集样本";
+    const issue = challengeIssue(c);
+    const s = issue ? null : metricsA[challengeEstIndex(c.grade.est)]?.summary();
+    el.textContent = s && s.n > 0 ? `现在 ${challengeScore(s.rmse, c.grade.limit)}° / 目标 ${c.grade.limit}°` : issue || "尚未采集样本";
     el.classList.toggle("ok", Boolean(s && s.n >= CHALLENGE_MIN_SAMPLES && s.rmse <= c.grade.limit));
   }
 }
@@ -2712,10 +2842,10 @@ function sourceColor(): string {
   if (state.source === "truth") return "#e6edf3";
   return sourceEstimator()?.color ?? ests[0]?.color ?? "#e6edf3";
 }
-function updateSourceChip(): void {
+function updateSourceChip(review = displayReview): void {
   const chip = $("readout-source");
-  chip.textContent = `模型显示：${sourceLabel()} · 数据源：${dataSourceLabel()}`;
-  chip.style.color = sourceColor();
+  chip.textContent = review ? review.stamp : `模型显示：${sourceLabel()} · 数据源：${dataSourceLabel()}`;
+  chip.style.color = review ? "var(--accent)" : sourceColor();
 }
 
 function syncSeg(containerId: string, dataKey: string, active: string): void {
@@ -2934,30 +3064,31 @@ function updateChartTables(): void {
       `<thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead>` +
       `<tbody>${body.map((r) => `<tr>${r.map((c, i) => `<td${i ? ' class="num"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody>`;
   };
+  const shown = (on: boolean): string => (on ? "显示" : "已隐藏（读数仍记录）");
 
   // 姿态角：当前通道下 6 条曲线的最新值（真实 + 五算法）
   put(
     "att-table",
-    ["系列", `当前通道「${attTab}」当前值（°）`],
+    ["系列", `当前通道「${attTab}」当前值（°）`, "状态"],
     [
-      [truthSeries.label, fmt(att[0])],
-      ...ests.map((e, i) => [e.label, fmt(att[i + 1])]),
+      [truthSeries.label, fmt(att[0]), shown(state.attVisible[0])],
+      ...ests.map((e, i) => [e.label, fmt(att[i + 1]), shown(state.attVisible[i + 1])]),
     ],
   );
   // 误差：五算法 + 可选 B 组
   put(
     "err-table",
-    ["算法", `相对${truthSeries.label}（°）`],
+    ["算法", `相对${truthSeries.label}（°）`, "状态"],
     [
-      ...ests.map((e, i) => [e.label, fmt(err[i])]),
-      ...(abState.on ? AB_TARGETS().map((e, i) => [`${e.label} ·B`, fmt(err[err.length - AB_TARGETS().length + i])]) : []),
+      ...ests.map((e, i) => [e.label, fmt(err[i]), shown(state.errVisible[i])]),
+      ...(abState.on ? AB_TARGETS().map((e, i) => [`${e.label} ·B`, fmt(err[err.length - AB_TARGETS().length + i]), shown(state.errVisibleB[i])]) : []),
     ],
   );
-  // IMU：当前页签的三轴实测（作用同「以表格查看」）
+  // IMU：当前页签的**实测**三轴（真值通道不在这里，画布图例可见）
   put(
     "imu-table",
-    ["通道", `当前值（${["°/s", "m/s²", "μT"][imuState.tab]}）`],
-    [0, 1, 2].map((k) => [`${imuNames} ${["x", "y", "z"][k]}`, fmt(imu[imuState.tab * 3 + k])]),
+    ["实测通道", `当前值（${["°/s", "m/s²", "μT"][imuState.tab]}）`, "状态"],
+    [0, 1, 2].map((k) => [`${imuNames} ${["x", "y", "z"][k]}`, fmt(imu[imuState.tab * 3 + k]), shown(imuVisible[imuState.tab * 3 + k])]),
   );
 }
 
@@ -3011,7 +3142,7 @@ document.querySelectorAll<HTMLButtonElement>(".fold-btn").forEach((btn) => {
     setChartOpen(k, !chartState[k]);
   });
 });
-document.querySelectorAll<HTMLButtonElement>(".cb-chip").forEach((chip) => {
+document.querySelectorAll<HTMLButtonElement>(".cb-chip[data-chart]").forEach((chip) => {
   chip.addEventListener("click", () => {
     const k = chip.dataset.chart as ChartKey;
     setChartOpen(k, !chartState[k]);
@@ -3026,6 +3157,31 @@ function setSectionOpen(sec: HTMLElement, open: boolean): void {
   const btn = sec.querySelector<HTMLButtonElement>(".panel-toggle");
   btn?.setAttribute("aria-expanded", String(open));
 }
+
+const loadWorkspaceTools = lazyMount(() => import("./ui/workspace-ui").then(({ mountWorkspaceTools }) => mountWorkspaceTools({
+    setSectionOpen,
+    courseStep: () => tour?.active() ? tourSteps?.[tour.index() - 1] : undefined,
+    showView: (view) => { if (state.view !== view) applyView(view); },
+    ensureDiagnostics,
+    charts: sharedCharts,
+    catalogsReady: catalogsReadyPromise,
+    applyExperimentById: applyReadyExperiment,
+    setDocsOpen,
+    showDocPage,
+    docScroller,
+    getDocPage: () => activeDocPage,
+    docTrail,
+    toast,
+  })), lazyFailure("模式"));
+document.querySelectorAll<HTMLButtonElement>(".workspace-tab").forEach(button => {
+  button.addEventListener("click", () => {
+    void loadWorkspaceTools(null).then(tools => tools.setWorkspace(button.dataset.workspace as Workspace)).catch(() => { /* 已提示 */ });
+  });
+});
+$("btn-chart-zoom").addEventListener("click", () => {
+  void loadWorkspaceTools(null).then(tools => tools.toggleZoom()).catch(() => { /* 已提示 */ });
+});
+
 for (const sec of panelSections) {
   const btn = sec.querySelector<HTMLButtonElement>(".panel-toggle");
   if (!btn) continue;
@@ -3077,7 +3233,7 @@ function updatePanelSummaries(): void {
     .filter((x) => x.s.n > 0 && !(state.real && x.i === 2))
     .sort((a, b) => a.s.rmse - b.s.rmse)[0];
   set("metrics", best ? `最优 ${ests[best.i].label} · RMSE ${best.s.rmse.toFixed(2)}°` : "尚无样本");
-  set("telemetry", activeEstimator()?.label ?? "真实姿态无内部量");
+  set("telemetry", displayReview?.stamp ?? activeEstimator()?.label ?? "真实姿态无内部量");
   const pairName = QUAT_POSE_PAIRS.find((p) => p.id === quatState.pairId)?.name ?? "";
   const proj = ($("quat-mode") as HTMLSelectElement).value === "proj";
   set(
@@ -3092,15 +3248,19 @@ function updatePanelSummaries(): void {
 /** 快捷入口：展开 IMU 面板并直接发起串口连接（真实硬件是主功能，不该藏在折叠区里） */
 document.getElementById("btn-serial-quick")?.addEventListener("click", () => {
   const sec = document.getElementById("sec-imu");
-  if (sec) setSectionOpen(sec, true);
+  if (sec) {
+    sec.hidden = false;
+    setSectionOpen(sec, true);
+    sec.scrollIntoView({ block: "start" });
+  }
   serialToggle();
 });
 
 document.getElementById("panel-expand-all")?.addEventListener("click", () => {
-  for (const sec of panelSections) setSectionOpen(sec, true);
+  for (const sec of panelSections) if (!sec.hidden) setSectionOpen(sec, true);
 });
 document.getElementById("panel-collapse-all")?.addEventListener("click", () => {
-  for (const sec of panelSections) setSectionOpen(sec, false);
+  for (const sec of panelSections) if (!sec.hidden) setSectionOpen(sec, false);
 });
 
 // IMU 原始波形页签：陀螺仪 / 加速度计 / 磁力计
@@ -3126,7 +3286,7 @@ function setPlaying(p: boolean): void {
   $("btn-pause").textContent = p ? "暂停" : "继续";
 }
 $("btn-pause").addEventListener("click", () => setPlaying(!state.playing));
-$("btn-reset").addEventListener("click", resetSim);
+$("btn-reset").addEventListener("click", () => { if (allowClear()) resetSim(); });
 
 /**
  * 单步推进：暂停后每次前进一个**解算步**（仿真仍是 500 Hz，解算频率低时内部走多步）。
@@ -3153,7 +3313,8 @@ $("btn-step")?.addEventListener("click", stepOnce);
 const sharedCharts: RollingChart[] = [attChart, errChart, imuChart];
 const cursorChip = document.getElementById("chart-cursor");
 let cursorT: number | null = null;
-function cursorText(t: number): string {
+function cursorText(t: number, review = displayReview): string {
+  if (review) return review.cursor;
   const att = attChart.sampleAt(t);
   const err = errChart.sampleAt(t);
   const fmt = (v: number, d = 1): string => (Number.isFinite(v) ? v.toFixed(d) : "—");
@@ -3188,9 +3349,7 @@ for (const id of ["att-canvas", "err-canvas", "imu-canvas"]) {
   canvas.addEventListener("mousemove", (e) => {
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-    const { t0, t1 } = attChart.timeRange();
-    const t = t0 + frac * (t1 - t0);
+    const t = attChart.timeAtX(e.clientX - rect.left, rect.width);
     if (diagnosticsApi?.state().reviewActive) diagnosticsApi.seekReview(t);
     else setSharedCursor(t);
   });
@@ -3199,16 +3358,17 @@ for (const id of ["att-canvas", "err-canvas", "imu-canvas"]) {
     if (!diagnosticsApi?.state().reviewActive) setSharedCursor(null);
   });
 }
-const tuningWorkbench = document.querySelector<HTMLDialogElement>("#tuning-workbench");
 window.addEventListener("keydown", (e) => {
-  if (tuningWorkbench?.open || state.playing || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+  if (e.defaultPrevented || !docsOverlay.hidden || document.querySelector("dialog[open]") || state.playing ||
+      (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
   const target = e.target as HTMLElement | null;
   if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
-  const { t0, t1 } = attChart.timeRange();
-  const cur = cursorT ?? t1;
-  const next = Math.min(t1, Math.max(t0, cur + (e.key === "ArrowLeft" ? -0.04 : 0.04)));
-  if (diagnosticsApi?.state().reviewActive) diagnosticsApi.seekReview(next);
-  else setSharedCursor(next);
+  const direction = e.key === "ArrowLeft" ? -1 : 1;
+  if (diagnosticsApi?.state().reviewActive) diagnosticsApi.stepReview(direction);
+  else {
+    const { t0, t1 } = attChart.timeRange();
+    setSharedCursor(Math.min(t1, Math.max(t0, (cursorT ?? t1) + direction * 0.04)));
+  }
   e.preventDefault();
 });
 
@@ -3252,6 +3412,9 @@ async function loadBuildIdentity(): Promise<void> {
 }
 void loadBuildIdentity();
 
+let abAligned = false;
+const replayModes = new Set<boolean>();
+let lastReplayBypass: boolean | undefined;
 function resetSim(): void {
   // 档案导入的**验证阶段**禁止清现场：写控件会触发 change → resetSim，
   // 但此刻还没决定是否接受这份档案。只有 applyArchiveChecked 验证通过后
@@ -3271,8 +3434,12 @@ function resetSim(): void {
   for (const e of ests) e.reset(q0);
   for (const c of abState.clones) c.reset(q0); // B 组保持冻结参数，只同步初值（fork 复位后即变为同起点配对）
   solveLoop.reset();
+  abAligned = false;
+  replayModes.clear();
+  lastReplayBypass = undefined;
   solveRunId++; // 新的一轮：消费快照随之作废（旧消费值不得出现在新轮记录里）
   clearSolveInput();
+  latestKalmanStep = null;
   diagnosticsApi?.reset(solveRunId);
   replayPlayer.rewind(); // 重置播放预算、未完成帧、游标（日志/倍速仍保留）
   replayState.idx = 0;
@@ -3289,8 +3456,9 @@ function resetSim(): void {
   errChart.clear();
   imuChart.clear();
   attPrev.fill(undefined);
-  logRows.length = 0;
-  rawRecord.rows.length = 0;
+  logRows.length = logDropped = 0;
+  invalidateDrift();
+  endRecording();
   resetIns(); // 位置积分与轨迹属于「本轮」，一并归零
   state.lastImu = null;
   state.externalTruth = null;
@@ -3342,25 +3510,31 @@ function showAngles(id: string, label: string, q: Quat | null): void {
   });
 }
 
-function updateReadouts(): void {
-  const kind = currentReferenceKind();
-  const ref = kind === "external" ? state.externalTruth : referenceQ();
-  const showingTruth = state.source === "truth";
-  const q = showingTruth ? ref : selectedQ();
+function updateReadouts(review = displayReview): void {
+  const kind = review ? review.truth.kind : currentReferenceKind();
+  const ref = review ? review.truthQ : kind === "external" ? state.externalTruth : referenceQ();
+  const showingTruth = !review && state.source === "truth";
+  const q = review ? review.q : showingTruth ? ref : selectedQ();
   $("readout-quat").textContent = `模型 q = ${q ? quatText(q, 4) : "—"}`;
   showAngles("readout-euler", showingTruth ? "Mahony 估计" : "估计", showingTruth ? mahony.q : q);
-  showAngles("readout-true", (kind === "mahony" ? "无真值 · " : "") + truthSeries.label, ref);
-  const imu = state.lastImu;
+  showAngles("readout-true", review && !ref ? "参考不可用" : review?.referenceLabel ?? ((kind === "mahony" ? "无真值 · " : "") + truthSeries.label), ref);
+  const imu = review ? review.input.raw : state.lastImu;
   if (imu) {
     const gyroDps: [number, number, number] = [imu.gyro[0] * DEG, imu.gyro[1] * DEG, imu.gyro[2] * DEG];
     // 三路延迟不同步时，把「各通道滞后多少毫秒」直接写出来（来自流水线的通道时间戳）
-    const lag = imu.times
-      ? ` <span class="dim">滞后 陀螺 ${((state.simTime - imu.times.gyro) * 1000).toFixed(1)} / 加计 ${((state.simTime - imu.times.accel) * 1000).toFixed(1)} / 磁 ${((state.simTime - imu.times.mag) * 1000).toFixed(1)} ms</span>`
-      : "";
+    const lag = review
+      ? `<br />${review.inputTimes}`
+      : imu.times
+        ? ` <span class="dim">滞后 陀螺 ${((state.simTime - imu.times.gyro) * 1000).toFixed(1)} / 加计 ${((state.simTime - imu.times.accel) * 1000).toFixed(1)} / 磁 ${((state.simTime - imu.times.mag) * 1000).toFixed(1)} ms</span>`
+        : "";
     $("readout-imu").innerHTML =
       `陀螺仪 ${fmtVec(gyroDps)} °/s<br />加速度计 ${fmtVec(imu.accel)} m/s²${lag}`;
-  }
-  $("clock").textContent = `t = ${state.simTime.toFixed(1)} s`;
+  } else $("readout-imu").textContent = "IMU 不可用";
+  $("clock").textContent = `t = ${state.simTime.toFixed(1)} s${review ? " · 实时" : ""}`;
+  const meta = $("charts-meta");
+  const zoomed = $("btn-chart-zoom").getAttribute("aria-pressed") === "true";
+  const text = review ? `图例实时 t = ${attChart.timeRange().t1.toFixed(3)} s` : `窗口 ${zoomed ? 10 : 30} s · 25 Hz`;
+  if (meta.textContent !== text) meta.textContent = text;
 }
 
 function updateLegendValues(): void {
@@ -3503,23 +3677,26 @@ function currentMagCalModel(): MagCalModel {
   return ($<HTMLSelectElement>("magcal-model"))?.value === "full" ? "full" : "diag";
 }
 
-function currentExperimentConfig(durationSec: number): ExperimentConfig {
+function currentExperimentConfig(durationSec: number, bypass = calibrationBypassed()): ExperimentConfig {
   const c = defaultExperimentConfig();
   c.seed = experimentConfig.seed;
   c.scenario = scenarioSelect.value;
+  const loop = $<HTMLInputElement>("loop-toggle");
+  c.closedLoop = !state.real && !loop.disabled && loop.checked;
+  c.feedbackSource = state.source;
   c.durationSec = durationSec;
   c.solveRateHz = solveState.hz;
   c.imu = { ...imuParams };
-  c.initialAttitude = ($<HTMLInputElement>("init-offset-toggle")).checked ? { kind: "random" } : { kind: "level" };
+  c.initialAttitude = !state.real && ($<HTMLInputElement>("init-offset-toggle")).checked ? { kind: "random" } : { kind: "level" };
   c.magModel = currentMagCalModel();
   // 校准对象与「是否应用」分开记录：只保存对象不足以复现同一输入
   c.magCalibration = magCalState.cal;
-  c.magCalibrationApplied = magCalState.applied && magCalState.cal !== null;
+  c.magCalibrationApplied = !bypass && magCalState.applied && magCalState.cal !== null;
   // 无标定时也写目标场强：它是"拟合目标"（默认 50 μT），不是"当前标定的 field"。
   // 只在有标定时才写会让自导出的档案（无标定）与默认配置在往返比较里冲突。
   c.magTargetUts = magCalState.cal?.field ?? 50;
   c.accelCalibration = accelCalState.cal;
-  c.accelCalibrationApplied = accelCalState.applied && accelCalState.cal !== null;
+  c.accelCalibrationApplied = !bypass && accelCalState.applied && accelCalState.cal !== null;
   c.autoCoarseAlign = solveLoop.autoCoarseAlign;
   c.steadyFromSec = steadyFromSec;
   c.manualTargetDeg = [world.manual.rollDeg, world.manual.pitchDeg, world.manual.yawDeg];
@@ -3861,10 +4038,11 @@ $("btn-batch")?.addEventListener("click", () => void runBatch());
    档案的**格式与校验规则**在 core/experiment-archive.ts（纯逻辑、有独立自检）；
    这里只负责「读控件 → 构造档案」与「把档案写回控件」。
    ========================================================================== */
-function buildArchive(): ExperimentArchive {
+function buildArchive(bypass?: boolean): ExperimentArchive {
   const elapsedSec = state.simTime;
-  // 时长取实际已跑时间（至少 5 s）；导入后从 seed 起点重跑同样长度的配置
-  const config = currentExperimentConfig(Math.max(5, Math.round(elapsedSec) || 30));
+  // 仿真按实际步数保存窗口，消除累加误差。保留原始 elapsedSec，复位后沿用默认 30 s。
+  const windowSec = state.real ? elapsedSec : Math.round(elapsedSec / H) * H;
+  const config = currentExperimentConfig(Math.min(86400, Math.max(0.1, windowSec || 30)), bypass);
   const run: ArchiveRunInfo = {
     elapsedSec,
     dataSource: dataSourceLabel(),
@@ -4046,6 +4224,10 @@ function applyArchiveChecked(cfg: ExperimentConfig):
   | { ok: true; notRestored: string[]; warnings: string[] }
   | { ok: false; error: string } {
   const fmt = (ps: Array<{ path: string; message: string }>): string => ps.map((p) => `${p.path}（${p.message}）`).join("；");
+  // 先拒绝当前数据源无法使用的反馈，避免写入被禁用的控件。
+  if (state.real && (cfg.closedLoop || (cfg.feedbackSource === "truth" && !hasGroundTruth()))) {
+    return { ok: false, error: "当前数据源不支持档案中的姿态反馈，请先切回模拟模式" };
+  }
   // ① 界面根本无法表示的取值：直接拒绝（解析成功 ≠ 能恢复）。
   const impossible = archiveExpressibilityProblems(cfg);
   if (impossible.length) {
@@ -4189,6 +4371,23 @@ async function importArchiveFile(file: File): Promise<void> {
   }
 }
 
+$("btn-history").addEventListener("click", () => {
+  void import("./ui/experiment-history").then(({ openHistory, replayLabel }) => openHistory({
+    // 只给历史传最后一次实际解算的旁路状态，调参和普通导出仍读实时开关。
+    snapshot: () => ({ archive: buildArchive(replayActive() ? lastReplayBypass : undefined), build: BUILD_IDENTITY.buildId ?? BUILD_INFO.commit,
+      log: replayActive() ? replayState.fileName : state.real ? dataSourceLabel() : "",
+      ab: abState.on, abAligned,
+      replay: replayActive() ? replayLabel(replayState.imuCalibrated, replayModes) : "" }),
+    restore: config => {
+      if (state.real) return "请先切回模拟模式。";
+      const result = applyArchiveChecked(config);
+      if (!result.ok) return result.error;
+      setPlaying(false);
+      return "";
+    },
+    download: downloadExport,
+  })).catch(lazyFailure("实验记录加载失败"));
+});
 $("btn-archive-export")?.addEventListener("click", exportArchive);
 $("btn-archive-import")?.addEventListener("click", () => $("archive-file")?.click());
 $("archive-file")?.addEventListener("change", (e) => {
@@ -4216,7 +4415,8 @@ function activeEstimator(): (typeof ests)[number] | null {
   return state.source === "truth" ? null : ests.find((e) => e.id === state.source)!;
 }
 
-function setTelemetryVisible(on: boolean): void {
+function setTelemetryVisible(on: boolean, scroll = true): void {
+  $<HTMLInputElement>("telemetry-toggle").checked = on;
   telState.visible = on;
   document.body.dataset.telemetry = on ? "on" : "off";
   // 打开玻璃盒 = 想看内部量：面板若还停在收起状态就自动展开（否则开关看起来没反应）
@@ -4225,11 +4425,11 @@ function setTelemetryVisible(on: boolean): void {
     if (sec) {
       if (sec.classList.contains("collapsed")) setSectionOpen(sec, true);
       // 面板在右栏下方，开关打开后把它滚进视野（否则用户以为没生效）
-      requestAnimationFrame(() => sec.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+      if (scroll) requestAnimationFrame(() => sec.scrollIntoView({ block: "nearest", behavior: "smooth" }));
     }
   }
   // 真实姿态没有内部量：即使开关打开也不显示 3D 箭头
-  const est = activeEstimator();
+  const est = displayReview?.aligned ? null : displayReview ?? activeEstimator();
   sceneHandles.gravityArrows.group.visible = on && est !== null && state.view === "attitude";
   updateGravityLegend();
 }
@@ -4241,7 +4441,8 @@ function arrowLegendHtml(color: string, text: string): string {
 /** 图例文字随显示源变化：真实姿态没有解算过程，说明而不是展示箭头 */
 function updateGravityLegend(): void {
   const legend = $("gravity-legend");
-  if (state.source === "truth") {
+  if (displayReview?.aligned) { legend.textContent = "本帧已粗对准，重力箭头不可用"; return; }
+  if (!displayReview && state.source === "truth") {
     legend.innerHTML = `<span class="lg-item dim">真实姿态没有解算过程——切换显示源后，这里会说明两根箭头的含义</span>`;
     return;
   }
@@ -4252,7 +4453,7 @@ function updateGravityLegend(): void {
 
 /** 磁航向图例：说明琥珀箭头，随 MARG 开关换文案 */
 function updateMagLegend(): void {
-  const magOn = ($("mag-enable") as HTMLInputElement).checked;
+  const magOn = displayReview ? displayReview.estimate.magEnabled : ($("mag-enable") as HTMLInputElement).checked;
   const legend = $("mag-legend");
   legend.innerHTML = arrowLegendHtml("#ffb454", magOn
     ? "磁航向指示（MARG 开：被磁场约束，与罗盘箭头保持一致）"
@@ -4275,7 +4476,8 @@ fontTierSelect.addEventListener("change", () => {
 });
 
 $("telemetry-toggle").addEventListener("change", () => {
-  setTelemetryVisible(($("telemetry-toggle") as HTMLInputElement).checked);
+  const show = $<HTMLInputElement>("telemetry-toggle").checked;
+  setTelemetryVisible(show, !tour?.active());
 });
 
 const fmtDps = (v: [number, number, number]): string =>
@@ -4287,7 +4489,7 @@ function telemetryLine(label: string, value: string, valueAttrs = ""): string {
 }
 
 /** 算法专属行：互补看两路信源，Mahony 看 P/I 分工，Madgwick 看残差；MARG 开时附磁航向 */
-function detailRows(est: (typeof ests)[number]): string {
+function detailRows(est: Pick<Estimator, "id" | "telemetry">): string {
   const d = est.telemetry.detail;
   // 磁行分两种形态：简化版给倾斜补偿磁航向，完整 MARG 给磁场残差角
   const magRow =
@@ -4305,9 +4507,10 @@ function detailRows(est: (typeof ests)[number]): string {
   );
   switch (est.id) {
     case "comp": {
-      const w = d.accelWeight ?? 0;
-      return telemetryLine("本帧加速度计权重", `${(w * 100).toFixed(1)}%`) +
-        telemetryLine("加速度计倾角 φ/θ", `${fmtSigned(d.rollAccDeg ?? 0)}° ${fmtSigned(d.pitchAccDeg ?? 0)}°`) +
+      const w = d.accelWeight;
+      return telemetryLine("本帧加速度计权重", Number.isFinite(w) ? `${(w * 100).toFixed(1)}%` : "不可用") +
+        telemetryLine("加速度计倾角 φ/θ", Number.isFinite(d.rollAccDeg) && Number.isFinite(d.pitchAccDeg)
+          ? `${fmtSigned(d.rollAccDeg)}° ${fmtSigned(d.pitchAccDeg)}°` : "不可用") +
         gm + magRow;
     }
     case "mahony": {
@@ -4349,14 +4552,13 @@ function detailRows(est: (typeof ests)[number]): string {
  * （那正是「这个方向我不确定」），恢复观测的瞬间猛地收缩——这就是卡尔曼增益
  * 在几何上的样子。只在显示源为卡尔曼且玻璃盒打开时可见。
  */
-function updateCovEllipsoid(est: (typeof ests)[number] | null): void {
+function updateCovEllipsoid(est: Estimator | ReviewOverride | null): void {
   const mesh = sceneHandles.covEllipsoid;
   const wire = sceneHandles.covWire;
   const show = telState.visible && state.view === "attitude" && est?.id === "kalman";
-  mesh.visible = show;
-  wire.visible = show;
-  if (!show || !est) return;
-  const P = (est as KalmanEstimator).getCovariance();
+  const P = show && est ? ("seq" in est ? est.eskf?.pFullFinal : (est as KalmanEstimator).getCovariance()) : null;
+  mesh.visible = wire.visible = !!P;
+  if (!P) return;
   const block = [
     P[0], P[1], P[2],
     P[6], P[7], P[8],
@@ -4394,12 +4596,22 @@ function updateCovEllipsoid(est: (typeof ests)[number] | null): void {
 /** 内部读数块 + 3D 双箭头（每 0.1s 刷新一次） */
 let telDetailCache = "";
 const uiWorkCounters = { telemetryAttempts: 0, telemetryWrites: 0, metricsAttempts: 0, metricsWrites: 0, insPlaceholderDraws: 0 };
-function updateTelemetry(): void {
-  const est = activeEstimator();
+function updateTelemetry(review = displayReview): void {
+  // 对准重置了估计器，清空的遥测和对准前的协方差都不描述当前姿态。
+  const est = review?.aligned ? null : review ?? activeEstimator();
   const arrows = sceneHandles.gravityArrows;
   arrows.group.visible = telState.visible && est !== null && state.view === "attitude";
   updateCovEllipsoid(est);
-  if (!telState.visible || !est) return;
+  if (!telState.visible && !review) return;
+  if (!est) {
+    $("tel-status").textContent = review?.aligned ? "本帧已粗对准，重置后内部量不可用" : "真实姿态无内部量";
+    $("tel-status").classList.remove("warn");
+    $("tel-detail").innerHTML = telDetailCache = "";
+    for (const key of ["rawgyro", "correction", "alignerr", "err-ref", "err-roll", "err-pitch", "err-yaw", "err-total"]) {
+      $(`tel-${key}`).textContent = "不可用";
+    }
+    return;
+  }
 
   const t = est.telemetry;
   // 3D 箭头方向：机体系向量经 toDisplayVec 翻转到显示约定，归一化后由 ArrowHelper 定向
@@ -4419,9 +4631,11 @@ function updateTelemetry(): void {
   arrows.measured.setColor(new Color(disturbed || failed ? 0x8b5a92 : 0xe879f9));
 
   const now = performance.now() / 1000;
-  if (disturbed || failed) telState.disturbedUntil = now + TEL_HOLD_SEC;
-  telState.lastFailed = failed;
-  const inHold = now < telState.disturbedUntil;
+  if (!review) {
+    if (disturbed || failed) telState.disturbedUntil = now + TEL_HOLD_SEC;
+    telState.lastFailed = failed;
+  }
+  const inHold = !review && now < telState.disturbedUntil;
 
   // 面板读数
   const st = $("tel-status");
@@ -4442,6 +4656,10 @@ function updateTelemetry(): void {
     st.classList.remove("warn");
   }
 
+  if (review) {
+    const covariance = review.id === "kalman" && !review.eskf?.pFullFinal ? " · 协方差椭球不可用" : "";
+    st.textContent = `${review.stamp}${covariance} ${st.textContent}`;
+  }
   $("tel-rawgyro").textContent = `${fmtDps(t.rawGyro)} °/s`;
   const corrMag = Math.hypot(t.correction[0], t.correction[1], t.correction[2]) * DEG;
   $("tel-correction").textContent =
@@ -4460,8 +4678,12 @@ function updateTelemetry(): void {
   // 误差分解：逐轴欧拉分量之差 + 总角距。总角距用 qAngleBetween（与曲线/评测同源），
   // 逐轴差则回答「偏差主要在哪根轴上」——这两个数字回答的是不同问题，所以都给。
   // 偏航差包裹到 ±180°（否则跨 ±180° 时会显示 ±360 的假大值）。
-  const refQ = referenceQ();
-  $("tel-err-ref").textContent = hasGroundTruth() ? "真值" : currentReferenceKind() === "external" ? "外部参考" : "Mahony 基准";
+  const refQ = review ? review.truthQ : referenceQ();
+  $("tel-err-ref").textContent = review ? review.referenceLabel : hasGroundTruth() ? "真值" : currentReferenceKind() === "external" ? "外部参考" : "Mahony 基准";
+  if (!refQ) {
+    for (const axis of ["roll", "pitch", "yaw", "total"]) $(`tel-err-${axis}`).textContent = "不可用";
+    return;
+  }
   const eEst = qToEuler(est.q);
   const eRef = qToEuler(refQ);
   const wrap180 = (d: number): number => {
@@ -4473,7 +4695,8 @@ function updateTelemetry(): void {
   $("tel-err-roll").textContent = `${fmtSigned(degDiff(eEst.roll, eRef.roll), 2)}°`;
   $("tel-err-pitch").textContent = `${fmtSigned(degDiff(eEst.pitch, eRef.pitch), 2)}°`;
   $("tel-err-yaw").textContent = `${fmtSigned(degDiff(eEst.yaw, eRef.yaw), 2)}°`;
-  $("tel-err-total").textContent = `${(qAngleBetween(est.q, refQ) * DEG).toFixed(2)}°`;
+  const total = review ? review.errors.totalDeg : qAngleBetween(est.q, refQ) * DEG;
+  $("tel-err-total").textContent = total === null ? "不可用" : `${total.toFixed(2)}°`;
 }
 
 // ---------- 主循环 ----------
@@ -4506,6 +4729,7 @@ const lastSolveInput = {
   gyro: [0, 0, 0] as V3,
   accelRaw: [0, 0, 0] as V3,
   magRaw: [0, 0, 0] as V3,
+  hasMag: true,
   accel: [0, 0, 0] as V3,
   mag: [0, 0, 0] as V3,
 };
@@ -4525,7 +4749,7 @@ function clearSolveInput(): void {
 }
 
 /** 统一的 onSolve：INS 逐子步积分 + 冻结实际消费输入（trace 换钩子时必须复用同一个） */
-function onSolveDefault(ctx: { sample: ImuSample; dt: number; accel: V3; mag: V3; t: number; aligned?: boolean }): void {
+function onSolveDefault(ctx: SolveContext): void {
   // 回放外部真值：必须取**本子步时刻**的插值真值，而不是帧末真值。
   // 这一行要在 stepIns / logRow / 误差统计之前，三者都通过 state.externalTruth 取值。
   if (replayActive()) state.externalTruth = replayTruth.at(ctx.t);
@@ -4533,23 +4757,27 @@ function onSolveDefault(ctx: { sample: ImuSample; dt: number; accel: V3; mag: V3
   lastSolveInput.t = ctx.t;
   lastSolveInput.gyro = [...ctx.sample.gyro];
   lastSolveInput.accelRaw = [...ctx.sample.accel];
+  lastSolveInput.hasMag = ctx.sample.hasMag !== false;
   lastSolveInput.magRaw = [...ctx.sample.mag];
   lastSolveInput.accel = [...ctx.accel];
   lastSolveInput.mag = [...ctx.mag];
   // 位置积分与姿态同帧：喂的是各算法自己的姿态估计 + 同一份实测加计读数
-  stepIns(ctx.sample, ctx.dt, ctx.accel);
+  stepIns(ctx.accel, ctx.dt);
   if (replayActive()) {
+    replayModes.add(replayState.applyCalibration);
+    lastReplayBypass = !replayState.applyCalibration;
     state.simTime = ctx.t;
     state.lastImu = ctx.sample;
     logAcc += ctx.dt;
     if (logAcc + 1e-12 >= LOG_DT) {
-      logAcc %= LOG_DT; // 不积累长空洞的记录余账，也不在同一姿态伪造旧时间行
+      logAcc = Math.max(0, logAcc - Math.floor((logAcc + 1e-12) / LOG_DT) * LOG_DT);
       logRow();
     }
   }
   // C/D：服务未接线时这一行只是空判断，不产生分配。
   diagnosticsApi?.sample({
     t: ctx.t,
+    sourceT: ctx.sourceT,
     dt: ctx.dt,
     aligned: ctx.aligned === true,
     raw: ctx.sample,
@@ -4572,11 +4800,17 @@ function consumedSnapshotFor(rowT: number): ImuSample | null {
     gyro: [...lastSolveInput.gyro],
     accel: [...lastSolveInput.accel],
     mag: [...lastSolveInput.mag],
+    hasMag: lastSolveInput.hasMag,
   };
 }
 
 const serialConsumed = { count: 0, at: 0, t: 0 };
 const serialConsumptionObservers: { callback: ((event: { count: number; at: number; t: number }) => void) | null } = { callback: null };
+
+function onAlignDefault(): void {
+  abAligned ||= abState.on;
+  still.chipUntil = performance.now() / 1000 + 3;
+}
 
 const solveLoop = new SolveLoop({
   estimators: ests,
@@ -4589,18 +4823,17 @@ const solveLoop = new SolveLoop({
   },
   magEnabled: ($("mag-enable") as HTMLInputElement).checked,
   autoCoarseAlign: true,
-  onAlign: () => {
-    still.chipUntil = performance.now() / 1000 + 3;
-  },
+  onAlign: onAlignDefault,
   onSolve: onSolveDefault,
   onFrame: ({ sample, dt, t }) => {
     if (replayActive()) {
       // 源帧完成：把它的终点真值提升为下一帧的起点（真值插值的左端点）。
       replayTruth.commit();
+      state.externalTruth = replayTruth.at(t); // 包括不触发解算的首帧和同时间戳帧。
       // 原始记录只在源帧完成时写一次，保留0dt/同时间帧，不按子步造源帧。
       recordRaw(t, sample);
       tickAccelCalibration(t, sample);
-      collectMagSample(sample.mag);
+      if (sample.hasMag !== false) collectMagSample(sample.mag);
       if (dt === 0) { state.lastImu = sample; state.simTime = t; }
     } else if (sourceIntent === "serial") {
       serialConsumed.count++;
@@ -4663,13 +4896,14 @@ function stepSerialPlayback(): void {
       gyro: [f.gyroDps[0] * RAD2, f.gyroDps[1] * RAD2, f.gyroDps[2] * RAD2],
       accel: [...f.accelMs2],
       mag: [...f.magUt],
+      hasMag: f.hasMag,
     };
     state.lastImu = sample;
     state.simTime += interval;
     updateEstimatorsSubstepped(sample, interval, state.simTime);
     recordRaw(state.simTime, sample);
     tickAccelCalibration(state.simTime, sample);
-    collectMagSample(sample.mag);
+    if (sample.hasMag !== false) collectMagSample(sample.mag);
     logAcc += interval;
     if (logAcc >= LOG_DT) {
       logAcc -= LOG_DT;
@@ -4760,7 +4994,15 @@ function frame(): void {
   }
 
   markPhase("simulation");
-  const review = diagnosticsApi?.reviewOverride() ?? null;
+  uiAcc += dt;
+  const refresh = uiAcc >= 0.1;
+  if (refresh) {
+    diagnosticsApi?.update();
+    uiAcc = 0;
+    updateReadouts(displayReview);
+    updateTelemetry(displayReview);
+  }
+  const review = displayReview;
   const q = review ? review.q : selectedQ();
   quad.group.quaternion.copy(toDisplay(q));
   // 真实模式无真值基准：幻影隐藏（它显示的是模拟剧本的姿态，与真实机体无关）
@@ -4772,7 +5014,8 @@ function frame(): void {
 
   // 磁航向箭头：世界系水平箭头（挂 scene，不随机体姿态旋转），指向估计姿态
   // 的机头方位在水平面上的投影。四轴姿态视图可见；显示真实姿态时隐藏（无解算）。
-  sceneHandles.headingArrow.visible = state.view === "attitude" && state.source !== "truth";
+  const estimated = review !== null || state.source !== "truth";
+  sceneHandles.headingArrow.visible = state.view === "attitude" && estimated;
   if (sceneHandles.headingArrow.visible) {
     const eu = qToEuler(q);
     // 显示坐标：北=+X、东=+Z、上=+Y；NED 偏航 ψ（绕 z 下正转）在显示系是绕 +Y 的 −ψ
@@ -4785,7 +5028,7 @@ function frame(): void {
   // q 与 −q 同轴同角（qToAxisAngle 落短路径）；显示真实姿态时无解算意义，隐藏。
   const axisToggle = $("axis-toggle") as HTMLInputElement;
   sceneHandles.axisArrow.visible =
-    state.view === "attitude" && axisToggle.checked && state.source !== "truth";
+    state.view === "attitude" && axisToggle.checked && estimated;
   if (sceneHandles.axisArrow.visible) {
     const { axis, angle } = qToAxisAngle(q);
     if (angle < 0.02) {
@@ -4801,14 +5044,9 @@ function frame(): void {
   sceneHandles.renderer?.render(sceneHandles.scene, sceneHandles.camera);
   markPhase("scene");
 
-  uiAcc += dt;
-  if (uiAcc >= 0.1) {
-    uiAcc = 0;
-    updateReadouts();
-    diagnosticsApi?.update();
+  if (refresh) {
     updateLegendValues();
     if (state.view === "gimbal") updateGimbalUi();
-    updateTelemetry();
     if (chartState.att) attChart.render();
     if (chartState.err) errChart.render();
     if (chartState.imu) imuChart.render();
@@ -4843,8 +5081,13 @@ const docsOverlay = document.getElementById("docs-overlay")!;
  */
 const tocDisclosure = document.getElementById("toc-disclosure") as HTMLDetailsElement | null;
 const tocCurrent = document.getElementById("toc-current");
-const docsNarrow = (): boolean => window.matchMedia("(max-width: 860px)").matches;
-if (tocDisclosure && docsNarrow()) tocDisclosure.open = false;
+// 目录和正文的滚动容器取决于 CSS 布局宽度，双指缩放不改变媒体查询。
+const docsNarrow = matchMedia("(max-width: 860px)");
+if (tocDisclosure) {
+  const syncToc = () => { tocDisclosure.open = !docsNarrow.matches; };
+  syncToc();
+  docsNarrow.addEventListener("change", syncToc);
+}
 const docPagesEl = document.querySelector<HTMLElement>(".doc-pages")!;
 const chapterToc = document.getElementById("docs-chapter-toc")!;
 const docModuleBtns = [...document.querySelectorAll<HTMLButtonElement>(".docs-toc .module-link")];
@@ -4879,9 +5122,10 @@ let activeDocPage = "manual";
 /** 每个页面各自的滚动位置；退出/切页时保存，回来时恢复 */
 const docScrollMemory = new Map<string, number>();
 // 窄屏由覆盖层滚动，桌面由正文栏滚动。来源链只在本次阅读中有效，不占用仿真 URL。
-const docScroller = (): HTMLElement => docsNarrow() ? docsOverlay : docPagesEl;
+const docScroller = (): HTMLElement => docsNarrow.matches ? docsOverlay : docPagesEl;
 const docBack = $<HTMLButtonElement>("btn-docs-back");
-const docTrail: Array<{ page: string; link: HTMLAnchorElement; y: number; left: number }> = [];
+type DocSource = { page: string; link: HTMLAnchorElement; y: number; left: number };
+const docTrail: DocSource[] = [];
 
 /** 右侧「本页目录」：由当前页的 section[id]（章）与 h3[id]（推导步骤）生成 */
 function buildChapterToc(page: HTMLElement): void {
@@ -4935,6 +5179,7 @@ function setDocsOpen(open: boolean): void {
   }
   docsOverlay.hidden = !open;
   if (open) {
+    void loadWorkspaceTools(null).catch(() => { /* 已提示 */ });
     docsPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.body.style.overflow = "hidden";
     showDocPage(activeDocPage, true);
@@ -4972,7 +5217,7 @@ function trapDocsFocus(e: KeyboardEvent): void {
 // 窄屏选中模块后自动收起目录：否则每次切页都要手动关一次
 if (tocDisclosure) tocDisclosure.addEventListener("click", (e) => {
   const target = e.target as HTMLElement | null;
-  if (target?.closest(".module-link") && docsNarrow()) tocDisclosure.open = false;
+  if (target?.closest(".module-link") && docsNarrow.matches) tocDisclosure.open = false;
 });
 $("btn-docs").addEventListener("click", () => setDocsOpen(true));
 $("btn-docs-close").addEventListener("click", () => setDocsOpen(false));
@@ -4986,10 +5231,10 @@ document.addEventListener("click", (e) => {
   const target = e.target;
   if (!(target instanceof Element)) return;
   const button = target.closest("button");
-  if (button instanceof HTMLElement) button.blur();
+  if (button instanceof HTMLElement && button.id !== "tour-doc") button.blur();
 }, true);
 window.addEventListener("keydown", (e) => {
-  if (tuningWorkbench?.open) return; // 不截获模态内按键；Esc 由原生 dialog 处理。
+  if (document.querySelector("dialog[open]")) return; // 不截获模态内按键；Esc 由原生 dialog 处理。
   // Ctrl/⌘ + K：任何位置都能唤起文档搜索（文档层没开就顺便打开）
   if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
     e.preventDefault();
@@ -5001,9 +5246,6 @@ window.addEventListener("keydown", (e) => {
     });
     return;
   }
-  // 导出对话框（原生 <dialog>）打开时让位：Esc 由它自己处理，
-  // 否则同一次 Esc 会既关弹窗又去关文档层或触发别的快捷键。
-  if ((document.getElementById("export-dialog") as HTMLDialogElement | null)?.open) return;
   trapDocsFocus(e);
   if (e.defaultPrevented) return;
   if (e.key === "Escape") {
@@ -5037,6 +5279,7 @@ window.addEventListener("keydown", (e) => {
       break;
     case "r":
     case "R":
+      if (!allowClear()) return;
       resetSim();
       toast("已重置：估计器、曲线与统计归零");
       break;
@@ -5135,100 +5378,18 @@ function jumpToHash(target: HTMLElement, focus = false): void {
    因此与左栏目录、右栏本页目录完全同源，不会出现第二套跳转逻辑。
    ========================================================================== */
 
-/**
- * 文档全文搜索（SW-12 拆出到 `ui/doc-search.ts`）：索引/打分/片段/HTML 都在那边是纯函数，
- * 这里只做装配——什么时候建索引、怎么把结果写进容器、按键怎么走。
- */
-let docBlocks: import("./ui/doc-search").DocBlock[] | null = null;
-type DocSearchModule = typeof import("./ui/doc-search");
-let docSearch: DocSearchModule | null = null;
-let docSearchLoading: Promise<DocSearchModule> | null = null;
-let searchGeneration = 0;
-function ensureDocSearch(): Promise<DocSearchModule> {
-  return docSearch ? Promise.resolve(docSearch) : docSearchLoading ??= import("./ui/doc-search")
-    .then((module) => (docSearch = module));
-}
-
-const searchInput = document.getElementById("docs-search-input") as HTMLInputElement | null;
-const searchHits = document.getElementById("docs-search-hits");
-
-async function renderSearchHits(query: string): Promise<void> {
-  if (!searchInput || !searchHits) return;
-  const q = query.trim();
-  const mine = ++searchGeneration;
-  if (!q) {
-    searchHits.classList.add("hidden");
-    searchHits.innerHTML = "";
-    return;
-  }
-  let module: DocSearchModule;
-  try {
-    module = await ensureDocSearch();
-  } catch {
-    if (mine === searchGeneration) {
-      searchHits.classList.add("hidden");
-      searchHits.innerHTML = "";
-    }
-    return;
-  }
-  if (mine !== searchGeneration) return;
-  if (q.length < module.MIN_QUERY_LENGTH) {
-    searchHits.classList.add("hidden");
-    searchHits.innerHTML = "";
-    return;
-  }
-  if (!docBlocks) docBlocks = module.buildDocIndex(docPageEls);
-  const hits = module.searchDocBlocks(docBlocks, q);
-  searchHits.classList.remove("hidden");
-  searchHits.innerHTML = module.hitsHtml(hits, q);
-}
-
-/** 点击结果：切到该页并滚到对应章节（复用统一的锚点跳转） */
-searchHits?.addEventListener("click", (e) => {
-  const item = (e.target as HTMLElement).closest<HTMLElement>(".dsh-item");
-  if (!item) return;
-  const page = item.dataset.page ?? "";
-  const secId = item.dataset.sec ?? "";
-  showDocPage(page);
-  const target = secId ? document.getElementById(secId) : null;
-  if (target) {
-    jumpToHash(target);
-  } else {
-    docPagesEl.scrollTop = 0;
-  }
-  if (searchInput) searchInput.blur();
-});
-
-searchInput?.addEventListener("input", () => void renderSearchHits(searchInput.value));
-searchInput?.addEventListener("keydown", (e) => {
-  const items = [...(searchHits?.querySelectorAll<HTMLElement>(".dsh-item") ?? [])];
-  const cur = items.findIndex((el) => el.getAttribute("aria-selected") === "true");
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    const next = docSearch ? docSearch.movedSelection(cur, items.length, e.key) : -1;
-    if (next < 0) return;
-    items.forEach((el, i) => el.setAttribute("aria-selected", String(i === next)));
-    items[next]?.scrollIntoView({ block: "nearest" });
-    return;
-  }
-  if (e.key === "Enter") {
-    e.preventDefault();
-    const pick = items[Math.max(0, cur)] ?? items[0];
-    pick?.click();
-    return;
-  }
-  if (e.key === "Escape") {
-    // 第一次 Esc 只清搜索框，再按才由文档层的 Esc 处理（关闭文档）
-    if (searchInput.value) {
-      e.stopPropagation();
-      searchInput.value = "";
-      void renderSearchHits("");
-      searchInput.blur();
-    }
-  }
-});
-// 聚焦到搜索框时把已有结果带回来（从别处回来接着改）
-searchInput?.addEventListener("focus", () => void renderSearchHits(searchInput.value));
+// 搜索框和结果点击事件与索引一起按需加载，初次聚焦时即开始准备。
+const searchInput = $<HTMLInputElement>("docs-search-input");
+const loadDocSearch = lazyMount(() => import("./ui/doc-search").then(({ mountDocSearch }) => {
+  mountDocSearch(searchInput, $("docs-search-hits"), docPageEls, (page, id) => {
+    showDocPage(page);
+    const target = id && document.getElementById(id);
+    if (target) jumpToHash(target);
+    else docPagesEl.scrollTop = 0;
+  });
+  return true;
+}), lazyFailure("文档搜索"));
+searchInput.addEventListener("focus", () => void loadDocSearch(null).catch(() => { /* 已提示 */ }));
 for (const container of [docPagesEl, chapterToc]) {
   container.addEventListener("click", (e) => {
     const a = (e.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
@@ -5236,6 +5397,10 @@ for (const container of [docPagesEl, chapterToc]) {
     e.preventDefault(); // 即使有断链，也不能覆盖仿真 #s=
     const target = document.getElementById(a.hash.slice(1));
     if (!target || !docPagesEl.contains(target)) return;
+    if (a.dataset.docExperiment) {
+      void loadWorkspaceTools(null).then(tools => tools.openExperiment(a.dataset.docExperiment!, a, activeDocPage)).catch(() => { /* 已提示 */ });
+      return;
+    }
     const fromText = container === docPagesEl;
     if (fromText) {
       docTrail.push({ page: activeDocPage, link: a, y: a.getBoundingClientRect().top, left: a.closest(".tscroll")?.scrollLeft ?? 0 });
@@ -5244,16 +5409,6 @@ for (const container of [docPagesEl, chapterToc]) {
     jumpToHash(target, fromText);
   });
 }
-docBack.addEventListener("click", () => {
-  const source = docTrail.pop();
-  if (!source) return;
-  docBack.hidden = !docTrail.length;
-  if (source.page !== activeDocPage) showDocPage(source.page);
-  const table = source.link.closest(".tscroll");
-  if (table) table.scrollLeft = source.left;
-  docScroller().scrollBy({ top: source.link.getBoundingClientRect().top - source.y, behavior: "instant" });
-  source.link.focus({ preventScroll: true });
-});
 
 /**
  * 应用界面里的「见文档·…」链接（a[data-doc-open]）。
@@ -5388,27 +5543,30 @@ function ensureTourSteps(): Promise<readonly TourStep[]> {
   }
   return tourStepsLoad;
 }
+function applyReadyExperiment(id: string, fromTour = false): UiView | undefined {
+  const spec = EXPERIMENTS.find((e) => e.id === id);
+  if (!spec) throw new Error(`实验不存在：${id}`);
+  applyExperiment(spec, fromTour);
+  if (fromTour && id === "drift" && !state.real) driftRun = solveRunId;
+  return spec.view;
+}
 async function applyExperimentById(id: string): Promise<void> {
   await catalogsReadyPromise;
-  const spec = EXPERIMENTS.find((e) => e.id === id);
-  if (!spec) {
-    console.warn(`实验引用不存在：${id}`);
-    toast(`实验不存在：${id}`, "#f85149");
-    return;
-  }
-  applyExperiment(spec);
+  applyReadyExperiment(id, false);
 }
 const tourHost = {
-  applyExperiment: applyExperimentById,
-  openDocs: (page: string, anchor?: string): void => {
-    showDocPage(page);
-    if (anchor) {
-      const el = document.getElementById(anchor);
-      if (el) el.scrollIntoView({ block: "start" });
-    }
+  applyExperiment: (id: string) => {
+    driftRun = null;
+    try { applyReadyExperiment(id, true); }
+    catch (e) { toast(errorText(e), "#f85149"); }
   },
+  openDocs: openDocAt,
   toast: (msg: string): void => toast(msg),
-  onStep: (step: { id: string; title: string; look: string }, index: number, total: number) => {
+  onStep: (step: TourStep, index: number, total: number) => {
+    driftReading.hidden = step.id !== "drift";
+    if (driftReading.hidden) driftRun = null;
+    else driftReading.textContent = driftRun === solveRunId ? "" : state.real
+      ? "请先切回模拟，再重新进入本步。" : "零偏实验未就位，请检查步距后重新进入本步。";
     setTaskContext({
       kind: "tour",
       id: step.id,
@@ -5421,6 +5579,8 @@ const tourHost = {
     });
   },
   onExit: () => {
+    driftRun = null;
+    driftReading.hidden = true;
     if (taskStripApi?.state().task?.kind === "tour") setTaskContext(null);
   },
 };
@@ -5428,7 +5588,7 @@ function ensureTour(): Promise<TourApi> {
   if (tour) return Promise.resolve(tour);
   if (!tourLoad) {
     // 数据与 UI chunk 并行取；任一失败都走同一个错误出口。
-    tourLoad = Promise.all([import("./ui/tour"), ensureTourSteps()])
+    tourLoad = Promise.all([import("./ui/tour"), ensureTourSteps(), catalogsReadyPromise])
       .then(([{ mountTour }, steps]) => (tour = mountTour(tourHost, steps)))
       .catch((err: unknown) => {
         tourLoad = null; // 允许重试（例如离线时 chunk 没取到）
@@ -5616,9 +5776,9 @@ const loadExportDialog = lazyMount(() => import("./ui/export-dialog")
     scenarioSelect: () => scenarioSelect,
     experimentConfig: () => experimentConfig,
     dataSourceLabel,
-    hasGroundTruth,
     currentReferenceKind,
-    logRowCap: () => LOG_ROW_CAP,
+    logDropped: () => logDropped,
+    pendingRaw: () => pendingRaw,
     toast,
     downloadExport,
   });
@@ -5648,6 +5808,7 @@ if (!__DESKTOP__ && import.meta.env.PROD && "serviceWorker" in navigator) {
     const preheat = (): void => idlePrefetch(() => void Promise.allSettled([
       import("./ui/telemetry-diagnostics-ui"),
       import("./ui/export-dialog"),
+      import("./ui/workspace-ui"),
     ]), 1200);
     let awaitUpdate = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
@@ -5688,12 +5849,8 @@ if (!__DESKTOP__ && import.meta.env.PROD && "serviceWorker" in navigator) {
    惯性导航：姿态 → 速度 → 位置（误差按三次方增长）
    --------------------------------------------------------------------------
    每种算法一条独立的积分器，喂的是**它自己的姿态估计**与同一份实测加速度计读数，
-   于是「姿态错多少」直接翻译成「位置漂多远」。本装置不模拟平动，真值位置恒在原点，
-   所以图上任何偏移都是解算误差与观测污染造成的。
-
-   教学结论（自检与文档都引用这组数）：陀螺零偏 1°/s、30 s 后——
-   纯陀螺积分漂 ~700 m、互补 66 m、Mahony 44 m、Madgwick 5.5 m、卡尔曼 1.6 m。
-   同一个姿态误差，在位置上被放大了三个数量级。
+   普通仿真以原点为真值，平动剧本按同一解算时刻的真值位移计算误差。
+   外部数据只有姿态参考时也不能推断位置误差。
    ========================================================================== */
 
 /** 每条估计器通道一个位置积分器（与 ests 顺序一致） */
@@ -5705,14 +5862,30 @@ const insTrails = new Map<Estimator["id"], number[]>();
 
 const insState = { on: true, scale: "auto" as string, range: 10, placeholderKey: "" };
 
+// 中途重新开启时从当前位置计位移。抽帧间隔内保留最近一次解算的真值。
+let insOrigin: V3 = [0, 0, 0];
+let insOriginT = 0;
+let insTruth: V3 | null = null;
+
 function resetIns(): void {
-  for (const ins of insList.values()) ins.reset();
+  insOrigin = [...world.posNed];
+  insOriginT = world.t;
+  insTruth = state.real ? null : [0, 0, 0];
+  for (const ins of insList.values()) {
+    if (state.real) ins.reset();
+    else ins.reset(world.velNed, world.currentAccelWorld);
+  }
   for (const t of insTrails.values()) t.length = 0;
 }
 
-/** 每次估计器更新后推进一步（由 updateEstimators 调用，保证与姿态同帧） */
-function stepIns(sample: ImuSample, dt: number, accel: V3 = sample.accel): void {
+/** 与估计器同帧推进，外部姿态参考不提供位置真值。 */
+function stepIns(accel: V3, dt: number): void {
   if (!insState.on) return;
+  // 解算抽帧期间开启时，首步不积入启用前的时间。
+  if (insTruth) dt = Math.min(dt, world.t - insOriginT);
+  if (insTruth && world.scenario.kinematic) {
+    for (let i = 0; i < 3; i++) insTruth[i] = world.posNed[i] - insOrigin[i];
+  }
   for (const e of ests) insList.get(e.id)?.step(e.q, accel, dt);
 }
 
@@ -5731,13 +5904,13 @@ function logInsTrail(): void {
     if (t.length > 2 * 900) t.splice(0, t.length - 2 * 900); // 约 36 s 轨迹
   }
   // 运动学一致剧本：把世界真值位置也画出来，作为「理想编排能跟住什么」的参照
-  if (world.scenario.kinematic) {
+  if (insTruth && world.scenario.kinematic) {
     let tt = insTrails.get("truth");
     if (!tt) {
       tt = [];
       insTrails.set("truth", tt);
     }
-    tt.push(world.posNed[0], world.posNed[1]);
+    tt.push(insTruth[0], insTruth[1]);
     if (tt.length > 2 * 900) tt.splice(0, tt.length - 2 * 900);
   }
 }
@@ -5769,12 +5942,12 @@ function drawIns(): void {
   insState.range = drawInsMap(
     canvas,
     [
-      ...(world.scenario.kinematic
+      ...(insTruth && world.scenario.kinematic
         ? [{
             label: "真值轨迹",
             color: "#e6edf3",
-            north: world.posNed[0],
-            east: world.posNed[1],
+            north: insTruth[0],
+            east: insTruth[1],
             trail: insTrails.get("truth") ?? [],
           }]
         : []),
@@ -5797,22 +5970,25 @@ function updateInsReadout(): void {
     if (sum && sum.textContent !== "已关闭") sum.textContent = "已关闭";
     return;
   }
-  const rows = ests.map((e) => ({ e, ins: insList.get(e.id)! }));
+  const rows = ests.map((e) => {
+    const ins = insList.get(e.id)!;
+    return { e, ins, error: ins.positionError(insTruth) };
+  });
   if (el) {
     el.innerHTML =
-      `<div class="ir-head">算法</div><div class="ir-head ir-num">水平漂移</div><div class="ir-head ir-num">垂直漂移</div>` +
-      rows
-        .map(
-          ({ e, ins }) =>
-            `<div class="ir-name"><span class="ir-dot" style="background:${e.color}"></span><span>${e.label}</span></div>` +
-            `<div class="ir-num">${fmtMeters(ins.horizontalDrift())}</div>` +
-            `<div class="ir-num">${fmtMeters(ins.p[2])}</div>`,
-        )
-        .join("");
+      `<div class="ir-head">算法</div><div class="ir-head ir-num">水平位移</div><div class="ir-head ir-num">垂直位移</div><div class="ir-head ir-num">位置误差</div>` +
+      (insTruth && world.scenario.kinematic
+        ? `<div>真值</div><div class="ir-num">${fmtMeters(Math.hypot(insTruth[0], insTruth[1]))}</div><div class="ir-num">${fmtMeters(insTruth[2])}</div><div class="ir-num">—</div>` : "") +
+      rows.map(({ e, ins, error }) =>
+        `<div class="ir-name"><span class="ir-dot" style="background:${e.color}"></span><span>${e.label}</span></div>` +
+        `<div class="ir-num">${fmtMeters(ins.horizontalDrift())}</div>` +
+        `<div class="ir-num">${fmtMeters(ins.p[2])}</div>` +
+        `<div class="ir-num">${error === null ? "—" : fmtMeters(error)}</div>`,
+      ).join("");
   }
   if (sum) {
-    const worst = [...rows].sort((a, b) => b.ins.horizontalDrift() - a.ins.horizontalDrift())[0];
-    sum.textContent = worst ? `最大漂移 ${fmtMeters(worst.ins.horizontalDrift())}（${worst.e.label}）` : "姿态 → 速度 → 位置";
+    const worst = rows.reduce((a, b) => (a.error ?? 0) >= (b.error ?? 0) ? a : b);
+    sum.textContent = worst.error === null ? "仅位移 · 无位置真值" : `最大误差 ${fmtMeters(worst.error)}（${worst.e.label}）`;
   }
 }
 
@@ -6537,6 +6713,7 @@ function serialDrainBinary(): void {
 }
 
 function serialToggle(): void {
+  if (!allowClear()) return;
   if (serialState.running) {
     void serialDisconnect().then(() => applyDataSourceSemantics()).catch(reportTransportError);
   } else {
@@ -6626,6 +6803,7 @@ $("serial-mounting").addEventListener("change", () => {
    ========================================================================== */
 
 const replayState = {
+  data: null as ReplayParseResult | null,
   frames: [] as ReplayFrame[],
   /** 下一帧下标 */
   idx: 0,
@@ -6726,7 +6904,7 @@ function stepReplayPlayback(dtAnim: number): void {
       const f = work.frame;
       const sample: ImuSample = {
         gyro: f.gyroDps.map((v) => v * Math.PI / 180) as V3,
-        accel: [...f.accelMs2], mag: [...f.magUt],
+        accel: [...f.accelMs2], mag: [...f.magUt], hasMag: f.hasMag,
       };
       if (!solveLoop.enqueueFrame(sample, work.dtSec, work.tSec)) return null;
       state.lastImu = sample;
@@ -6785,10 +6963,13 @@ function startReplay(res: ReplayParseResult, fileName: string): void {
   // 内部版不递增世代：本次意图已由上面那次 ++ 占住。
   if (bleState.connected || bleState.device) void bleDisconnect(true, "已断开 BLE，切到离线回放").catch(reportTransportError);
   sourceIntent = "replay";
+  replayState.data = res;
   replayState.frames = res.frames;
   replayState.idx = 0;
   replayState.acc = 0;
   replayPlayer.load(res.frames, replayState.speed);
+  const lost = res.invalidRows + (res.discarded ?? 0);
+  $("replay-counts").textContent = `读取 ${res.frames.length + lost} 行，保留 ${res.frames.length} 帧，丢弃 ${lost}（坏行 ${res.invalidRows}，截断 ${res.discarded ?? 0}）。有效区间 0–${replayDuration().toFixed(3)} s。`;
   replayTruth.reset();
   replayState.fileName = fileName;
   replayState.announcedEnd = false;
@@ -6839,11 +7020,14 @@ function startReplay(res: ReplayParseResult, fileName: string): void {
  */
 function stopReplayData(): void {
   solveLoop.reset();
+  replayState.data = null;
+  replayState.fileName = "";
   replayState.frames = [];
   replayState.idx = 0;
   replayState.acc = 0;
   replayState.announcedEnd = false;
   replayPlayer.clear();
+  $("replay-counts").textContent = "";
   $<HTMLDetailsElement>("replay-options").open = false;
   document.getElementById("btn-replay-stop")?.classList.add("hidden");
   updateReplayStatus();
@@ -6852,7 +7036,6 @@ function stopReplayData(): void {
 function stopReplay(): void {
   sourceIntent = "simulation"; // 用户显式退出回放 = 回到模拟
   stopReplayData();
-  replayState.fileName = "";
   replayState.imuCalibrated = null;
   replayState.applyCalibration = true;
   const applyBox = $<HTMLInputElement>("replay-apply-cal");
@@ -6881,7 +7064,7 @@ async function importReplayFile(file: File): Promise<void> {
     console.warn("IMU 回放导入失败：", res.error, res.mapping, res.notes);
     return;
   }
-  startReplay(res, file.name);
+  if (allowClear()) startReplay(res, file.name);
 }
 
 document.getElementById("btn-replay-import")?.addEventListener("click", () => {
@@ -6893,7 +7076,7 @@ document.getElementById("replay-file")?.addEventListener("change", (e) => {
   if (file) void importReplayFile(file);
   input.value = ""; // 允许连续导入同一个文件（否则第二次不触发 change）
 });
-document.getElementById("btn-replay-stop")?.addEventListener("click", () => stopReplay());
+document.getElementById("btn-replay-stop")?.addEventListener("click", () => { if (allowClear()) stopReplay(); });
 document.getElementById("replay-speed")?.addEventListener("change", () => {
   const v = Number(($("replay-speed") as HTMLSelectElement).value);
   replayState.speed = Number.isFinite(v) ? v : 1;
@@ -7424,6 +7607,7 @@ try {
 }
 
 document.getElementById("btn-ble")?.addEventListener("click", () => {
+  if (!allowClear()) return;
   if (bleState.connected) void bleDisconnect().catch(reportTransportError);
   else void bleConnect().catch(reportTransportError);
 });
@@ -7468,6 +7652,12 @@ updateMagCalUi();
 updateAccelCalUi();
 syncLoopAvailability();
 resetSim(); // 统一时钟/统计/曲线起点（不改变已还原的深链参数）
+window.addEventListener("beforeunload", event => {
+  if ((!rawRecord.saved && rawRecord.rows.length > 0) || pendingRaw.some(r => r.rows.length > 0)) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
 // 初始数据源属性：不调用 applyDataSourceSemantics（它会再 reset），但徽标/自动化
 // 从首帧起就必须能读到 "sim"/"real"，不能等第一次切换来源才出现。
 document.body.dataset.imuMode = isExternalSource(currentDataSource()) ? "real" : "sim";
@@ -7535,31 +7725,21 @@ const learningPanelMount = lazyMount(() => import("./ui/learning-panel-ui")
         currentConfig: () => currentExperimentConfig(5),
         openDocs: openDocAt,
         closeDocs: () => setDocsOpen(false),
+        openExperiment: async (id, button, page) => (await loadWorkspaceTools(null)).openExperiment(id, button, page),
         loadExperiment: applyExperimentById,
-        ensureComparison: ensureComparisonPanel,
-        onTask: setTaskContext,
+        ensureComparison: async () => {
+          if (state.view !== "attitude" || $("sec-compare").hidden) (await loadWorkspaceTools(null)).setWorkspace("experiment");
+          return ensureComparisonPanel();
+        },
+        onTask: (task, updateOnly) => {
+          const active = taskStripApi?.state().task;
+          if (!updateOnly || (active?.kind === "learning" && active.id === task.id)) setTaskContext(task);
+        },
         ensureTaskStrip: ensureTaskStrip,
         toast,
       },
       root,
     );
-    // 预测练习也进入统一任务上下文：读取点击后的真实状态，而不是猜按钮文案。
-    root.addEventListener("click", () => {
-      queueMicrotask(() => {
-        const st = panel.state();
-        if (!st.activityId) return;
-        setTaskContext({
-          kind: "learning",
-          id: st.activityId,
-          title: `预测练习：${st.activityTitle ?? st.activityId}`,
-          conditions: "固定 5 s 离线复算证据；现场曲线可来自不同时长",
-          variable: "先提交预测，再看实测证据",
-          observe: "题目指标、预测与实际证据的差异",
-          next: st.canReveal ? "阅读解释，或重新挑战。" : "提交预测，然后运行证据。",
-          allowedIds: [],
-        });
-      });
-    });
     learningPanel = panel;
     return panel;
   }), lazyFailure("预测练习加载失败"));
@@ -7612,14 +7792,24 @@ const diagnosticsMount = lazyMount(() => import("./ui/telemetry-diagnostics-ui")
       const hasTruth = kind === "groundTruth" || kind === "external";
       return {
         kind,
-        q: hasTruth ? referenceQ() : null,
+        q: kind === "external" ? state.externalTruth : hasTruth ? referenceQ() : null,
         label: hasTruth ? (kind === "groundTruth" ? "模拟真值" : "外部参考") : "无真值参考",
       };
     },
     getKalmanSnapshot: () => latestKalmanStep,
     getTime: () => state.simTime,
     getRunId: () => solveRunId,
-    setCursor: (t) => setSharedCursor(t),
+    setCursor: (t) => {
+      const review = diagnosticsApi?.reviewOverride() ?? null;
+      if (review || displayReview) {
+        displayReview = review;
+        updateSourceChip();
+        updateGravityLegend();
+        updateMagLegend();
+        uiAcc = 0.1; // 切帧、退出和失效在下一次绘制前同步数值与箭头。
+      }
+      setSharedCursor(t);
+    },
     openDocs: openDocAt,
       setKalmanSink: (sink) => {
         const kalman = getKalman();
@@ -7627,6 +7817,7 @@ const diagnosticsMount = lazyMount(() => import("./ui/telemetry-diagnostics-ui")
         kalman.diagnostics = sink ? (snap) => { latestKalmanStep = snap; sink(snap); } : undefined;
         if (!sink) latestKalmanStep = null;
       },
+      setMahonySink: (sink) => { mahony.diagnostics = sink ?? undefined; },
       setKalmanFullMatrix: (on) => {
         const kalman = getKalman();
         if (kalman) kalman.diagFullP = on;
@@ -7635,19 +7826,33 @@ const diagnosticsMount = lazyMount(() => import("./ui/telemetry-diagnostics-ui")
     return diagnosticsApi;
   }), lazyFailure("教学诊断面板加载失败"));
 function ensureDiagnostics(): Promise<TelemetryDiagnosticsApi> {
+  if (!telState.visible) setTelemetryVisible(true, false);
   return diagnosticsMount(diagnosticsApi);
 }
 function activateDiagnostics(): void {
   void ensureDiagnostics().catch(() => { /* 已提示 */ });
 }
-document.querySelector<HTMLButtonElement>("#sec-telemetry .panel-toggle")?.addEventListener("click", activateDiagnostics);
-document.getElementById("telemetry-toggle")?.addEventListener("change", activateDiagnostics);
+// 深链在注册下方监听器前已经恢复了开关。
+if (telState.visible) activateDiagnostics();
+document.getElementById("telemetry-toggle")?.addEventListener("change", () => {
+  if (telState.visible) activateDiagnostics();
+});
 // 诊断按钮的真实 GUI 入口：与自动化 open/setReviewCapture 共用同一服务，不另建面板。
+function showDiagnosticSection(name: "obs" | "events"): void {
+  void ensureDiagnostics().then(() => {
+    setSectionOpen($("sec-telemetry"), true);
+    const target = document.querySelector<HTMLElement>(`.td-${name}`)!;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "start" });
+  }).catch(() => { /* 加载失败已提示 */ });
+}
 const diagButtonWiring: [string, () => void][] = [
   ["btn-diag-review", () => { void ensureDiagnostics().then((api) => api.setReviewCapture(!api.state().reviewCapture)); }],
   ["btn-diag-eskf", () => { void ensureDiagnostics().then((api) => api.setEskfEnabled(!api.state().eskfEnabled)); }],
-  ["btn-diag-obs", activateDiagnostics],
-  ["btn-diag-events", activateDiagnostics],
+  ["btn-diag-mahony", () => { void ensureDiagnostics().then((api) => api.setMahonyEnabled(!api.state().mahonyEnabled)); }],
+  ["btn-diag-obs", () => showDiagnosticSection("obs")],
+  ["btn-diag-events", () => showDiagnosticSection("events")],
 ];
 for (const [id, onClick] of diagButtonWiring) document.getElementById(id)?.addEventListener("click", onClick);
 
@@ -7751,6 +7956,7 @@ let tuningPanel: TuningPanelApi | null = null;
 const tuningPanelMount = __DESKTOP__ ? lazyMount(() => import("./ui/tuning-entry")
   .then(({ mountTuningEntry }) => {
     tuningPanel = mountTuningEntry({
+      replay: () => replayState.data && { data: replayState.data, name: replayState.fileName, applyCalibration: replayState.applyCalibration },
       currentConfig: () => currentExperimentConfig(10),
       writeParameter: (key, value) => ({ kp: mahonyKp, ki: mahonyKi, beta: madgBeta, alpha: compAlpha,
         gyroNoiseDps: kalmanProc, obsNoise: kalmanObs })[key].set(value),
@@ -7955,8 +8161,7 @@ const openLazy = (ensure: () => Promise<unknown>): (() => Promise<boolean>) =>
      * 用途只有一个：让自动化能把「界面路径」与「runner 路径」放在同一时间基上逐帧比对
      * （真实浏览器里没法等真实时间精确对齐，而 golden trace 必须逐帧同 t）。
      *
-     * 要求：数据源为模拟、闭环关闭、A/B 关闭、不要有任何延迟/带宽/降采样（否则界面
-     * 的实时路径本身就不该与离线内核逐帧相同）。调用方负责把现场设成这些条件。
+     * 要求：数据源为模拟，保持反馈来源不变，关闭 A/B，关闭延迟/带宽/降采样。
      */
     stepSimBy: (steps: number): { simTime: number; finalQuats: Record<string, Quat> } => {
       const n = Math.max(0, Math.floor(steps));
@@ -8001,7 +8206,7 @@ const openLazy = (ensure: () => Promise<unknown>): (() => Promise<boolean>) =>
       const events = new TraceEvents();
       let rec = true;
       solveLoop.setHooks({
-        onAlign: (ev) => { still.chipUntil = performance.now() / 1000 + 3; events.align(ev.t); },
+        onAlign: (ev) => { onAlignDefault(); events.align(ev.t); },
         onSolve: (ctx) => {
           onSolveDefault(ctx);
           events.solve(ests);
@@ -8020,7 +8225,7 @@ const openLazy = (ensure: () => Promise<unknown>): (() => Promise<boolean>) =>
       for (let i = 0; i < n; i++) stepSim();
       rec = false;
       // 还原默认钩子（INS 仍在推进，但不再记录）
-      solveLoop.setHooks({ onSolve: onSolveDefault, onAlign: () => { still.chipUntil = performance.now() / 1000 + 3; } });
+      solveLoop.setHooks({ onSolve: onSolveDefault, onAlign: onAlignDefault });
       uiTraceEvents = { alignTimes: events.alignTimes, eventCounts: events.eventCounts };
       return frames;
     },

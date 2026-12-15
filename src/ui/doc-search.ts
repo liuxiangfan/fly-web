@@ -132,3 +132,56 @@ export function movedSelection(current: number, total: number, key: "ArrowDown" 
 
 /** 搜索词下限：一个字就搜会让结果噪音过大（输入框提示与此一致）。 */
 export const MIN_QUERY_LENGTH = 2;
+
+/** 搜索框首次使用时才挂载。读取当下输入，覆盖加载期间的连续键入。 */
+export function mountDocSearch(searchInput: HTMLInputElement, searchHits: HTMLElement,
+  pages: readonly HTMLElement[], jump: (page: string, id: string) => void): void {
+  let blocks: DocBlock[] | undefined;
+  const render = () => {
+    const q = searchInput.value.trim();
+    const hide = q.length < MIN_QUERY_LENGTH;
+    searchHits.classList.toggle("hidden", hide);
+    searchHits.innerHTML = hide ? "" : hitsHtml(searchDocBlocks(blocks ??= buildDocIndex(pages), q), q);
+  };
+  /** 点击结果：切到该页并滚到对应章节（复用统一的锚点跳转） */
+  searchHits.addEventListener("click", (e) => {
+    const item = (e.target as HTMLElement).closest<HTMLElement>(".dsh-item");
+    if (!item) return;
+    const page = item.dataset.page ?? "";
+    const secId = item.dataset.sec ?? "";
+    jump(page, secId);
+    searchInput.blur();
+  });
+
+  searchInput.addEventListener("input", render);
+  searchInput.addEventListener("keydown", (e) => {
+    const items = [...(searchHits.querySelectorAll<HTMLElement>(".dsh-item"))];
+    const cur = items.findIndex((el) => el.getAttribute("aria-selected") === "true");
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = movedSelection(cur, items.length, e.key);
+      if (next < 0) return;
+      items.forEach((el, i) => el.setAttribute("aria-selected", String(i === next)));
+      items[next]?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const pick = items[Math.max(0, cur)] ?? items[0];
+      pick?.click();
+      return;
+    }
+    if (e.key === "Escape") {
+      // 第一次 Esc 只清搜索框，再按才由文档层的 Esc 处理（关闭文档）
+      if (searchInput.value) {
+        e.stopPropagation();
+        searchInput.value = "";
+        render();
+        searchInput.blur();
+      }
+    }
+  });
+  // 聚焦到搜索框时把已有结果带回来（从别处回来接着改）
+  searchInput.addEventListener("focus", render);
+  render();
+}

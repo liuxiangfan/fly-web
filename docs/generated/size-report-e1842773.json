@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-15T08:05:21.478Z",
+  "sourceCommit": "2c8a30ff8bcb8ae68bceb78a65f92d1223066a0b",
+  "sourceDigest": "e184277306f4c852fae6345ef359a8c8",
+  "distHash": "13923d445cacaf95",
+  "buildId": "e184277306f4-13923d445cacaf95",
+  "driftProblems": [],
+  "note": "体积归因用的是一次**带 sourcemap 的独立重建**（临时目录，测完即删），不修改 dist/；chunk 级 raw/gzip 与 dist/ 同源同配置。",
+  "chunks": [
+    {
+      "name": "three-kQFx77Ny.js",
+      "file": "assets/three-kQFx77Ny.js",
+      "kind": "vendor-three",
+      "raw": 483380,
+      "gzip": 121254
+    },
+    {
+      "name": "index-OYtXIVkS.js",
+      "file": "assets/index-OYtXIVkS.js",
+      "kind": "main",
+      "raw": 174807,
+      "gzip": 65947
+    },
+    {
+      "name": "teaching-ui-DTGhUU_c.js",
+      "file": "assets/teaching-ui-DTGhUU_c.js",
+      "kind": "lazy-teaching-ui",
+      "raw": 116644,
+      "gzip": 40219
+    },
+    {
+      "name": "worker-core-Z7mqSwwG.js",
+      "file": "assets/worker-core-Z7mqSwwG.js",
+      "kind": "main",
+      "raw": 104827,
+      "gzip": 37094
+    },
+    {
+      "name": "diagnostics-ui-BsiS3qNB.js",
+      "file": "assets/diagnostics-ui-BsiS3qNB.js",
+      "kind": "lazy-diagnostics-ui",
+      "raw": 58686,
+      "gzip": 20409
+    },
+    {
+      "name": "tools-ui-3zpj8vJN.js",
+      "file": "assets/tools-ui-3zpj8vJN.js",
+      "kind": "lazy-tools-ui",
+      "raw": 19863,
+      "gzip": 9148
+    },
+    {
+      "name": "doc-demos-Cv7GQXuf.js",
+      "file": "assets/doc-demos-Cv7GQXuf.js",
+      "kind": "lazy-doc-demos",
+      "raw": 21982,
+      "gzip": 8880
+    },
+    {
+      "name": "runner-Dkfj_w1J.js",
+      "file": "assets/runner-Dkfj_w1J.js",
+      "kind": "shared-runner",
+      "raw": 14086,
+      "gzip": 5642
+    },
+    {
+      "name": "app-shared-BRXd95gr.js",
+      "file": "assets/app-shared-BRXd95gr.js",
+      "kind": "shared-app",
+      "raw": 9995,
+      "gzip": 4030
+    },
+    {
+      "name": "workspace-ui-3gLNZb16.js",
+      "file": "assets/workspace-ui-3gLNZb16.js",
+      "kind": "lazy-teaching-ui",
+      "raw": 2908,
+      "gzip": 1318
+    },
+    {
+      "name": "sw.js",
+      "file": "sw.js",
+      "kind": "service-worker",
+      "raw": 2477,
+      "gzip": 993
+    },
+    {
+      "name": "comparison.worker-BH3xm4Gv.js",
+      "file": "assets/comparison.worker-BH3xm4Gv.js",
+      "kind": "worker-entry",
+      "raw": 1988,
+      "gzip": 987
+    },
+    {
+      "name": "batch.worker-CJ07R8kw.js",
+      "file": "assets/batch.worker-CJ07R8kw.js",
+      "kind": "worker-entry",
+      "raw": 1352,
+      "gzip": 677
+    }
+  ],
+  "totals": {
+    "gzipSum": 316598,
+    "rawSum": 1012995,
+    "files": 13
+  },
+  "mainAttribution": {
+    "groups": [
+      {
+        "group": "装配层(main.ts)",
+        "sourceBytes": 393216
+      },
+      {
+        "group": "场景渲染",
+        "sourceBytes": 70899
+      },
+      {
+        "group": "界面",
+        "sourceBytes": 20398
+      }
+    ],
+    "topModules": [
+      {
+        "module": "main.ts",
+        "group": "装配层(main.ts)",
+        "bytes": 393216
+      },
+      {
+        "module": "scene/quatview.ts",
+        "group": "场景渲染",
+        "bytes": 28465
+      },
+      {
+        "module": "scene/gimbal.ts",
+        "group": "场景渲染",
+        "bytes": 19210
+      },
+      {
+        "module": "scene/setup.ts",
+        "group": "场景渲染",
+        "bytes": 13643
+      },
+      {
+        "module": "ui/calib-panel.ts",
+        "group": "界面",
+        "bytes": 8036
+      },
+      {
+        "module": "scene/quad.ts",
+        "group": "场景渲染",
+        "bytes": 6794
+      },
+      {
+        "module": "ui/ins-view.ts",
+        "group": "界面",
+        "bytes": 3965
+      },
+      {
+        "module": "ui/formula-copy.ts",
+        "group": "界面",
+        "bytes": 3379
+      },
+      {
+        "module": "scene/labels.ts",
+        "group": "场景渲染",
+        "bytes": 1710
+      },
+      {
+        "module": "ui/canvas-util.ts",
+        "group": "界面",
+        "bytes": 1697
+      },
+      {
+        "module": "ui/preferences.ts",
+        "group": "界面",
+        "bytes": 1566
+      },
+      {
+        "module": "scene/rounded-box.ts",
+        "group": "场景渲染",
+        "bytes": 1077
+      },
+      {
+        "module": "ui/mode.ts",
+        "group": "界面",
+        "bytes": 1003
+      },
+      {
+        "module": "ui/b64.ts",
+        "group": "界面",
+        "bytes": 752
+      }
+    ]
+  }
+}

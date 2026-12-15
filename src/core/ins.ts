@@ -1,9 +1,8 @@
 /**
  * 捷联惯导力学编排（姿态 → 速度 → 位置）与误差增长律。
  *
- * 本装置只模拟**姿态**，不模拟平动：真值位置恒为原点。因此这里积出来的任何非零
- * 位置都纯粹是「解算误差 + 观测污染」造成的虚漂——这正是真实惯导里最难对付的那部分，
- * 也正是「姿态解算精度为什么值钱」的量化答案。
+ * 普通姿态剧本的真值位置在原点。运动学剧本需对齐初速，按与真值轨迹的差计算误差。
+ * 外部 IMU 即使带有参考姿态，也不表示有位置真值。
  *
  * ## 符号约定（本项目的一个坑，写清楚）
  * 模拟加速度计的输出是**重力在机体系的投影方向**：静止时 ã = Rᵀ·(0,0,+g)
@@ -13,7 +12,7 @@
  *
  *     a_ned = −R(q̂)·ã + (0, 0, +g)
  *
- * 姿态估计精确且无污染时，−R·ã = −(0,0,g)，与重力项相消 → 加速度为零 → 位置不动。
+ * 静止且姿态估计精确、读数无污染时，−R·ã 与重力项相消，零初速下位置不动。
  * 倾角差 δθ 会让 R·ã 的横向分量变成 g·sin(δθ)，也就是教科书那句
  * 「1° 倾角误差 ≈ 0.17 m/s² 的水平加速度」。
  *
@@ -58,12 +57,12 @@ export class InsIntegrator {
   /** 上一步的导航系加速度（梯形积分用） */
   private aNedPrev: V3 = [0, 0, 0];
 
-  reset(): void {
-    this.v = [0, 0, 0];
+  reset(initialVelocity: V3 = [0, 0, 0], initialAccel: V3 = [0, 0, 0]): void {
+    this.v = [...initialVelocity];
     this.p = [0, 0, 0];
     this.t = 0;
-    this.aNed = [0, 0, 0];
-    this.aNedPrev = [0, 0, 0];
+    this.aNed = [...initialAccel];
+    this.aNedPrev = [...initialAccel];
   }
 
   /**
@@ -93,9 +92,13 @@ export class InsIntegrator {
     this.t += dt;
   }
 
-  /** 水平漂移距离（北-东平面上的直线距离，米） */
+  /** 相对积分起点的水平位移。仅当真值固定在起点时才等于水平漂移。 */
   horizontalDrift(): number {
     return Math.hypot(this.p[0], this.p[1]);
+  }
+
+  positionError(truth: V3 | null): number | null {
+    return truth && Math.hypot(this.p[0] - truth[0], this.p[1] - truth[1], this.p[2] - truth[2]);
   }
 
   snapshot(): InsState {

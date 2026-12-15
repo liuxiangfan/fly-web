@@ -1,7 +1,7 @@
 /**
  * C/D「遥测与诊断」接线服务的离线契约测试（Node 端，不启动浏览器）。
  *
- * 覆盖 docs/CD-WIRING-DECISION-PLAN.md §3.1 的按需接线不变量：
+ * 覆盖 docs/TEACHING-INTERACTION-EXPANSION-PLAN.md 的 C/D 按需接线不变量：
  *  1. 模块 import 无副作用，多实例互相独立；
  *  2. 回看捕获默认关闭：未开启时 sample 不增长 reviewFrames；
  *  3. setReviewCapture 开启后按容量封顶、换轮隔离；
@@ -16,6 +16,11 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+import { Color, Vector3 } from "three";
+import { DEG, qAngleBetween, qToEuler } from "../src/core/quat";
+import { fixedList } from "../src/ui/calib-panel";
 import {
   REVIEW_RECORD_DT,
   createTelemetryDiagnostics,
@@ -27,7 +32,7 @@ import {
   type TelemetryDiagnosticsTruth,
 } from "../src/ui/telemetry-diagnostics";
 import { ReviewBuffer, type ReviewFrame } from "../src/core/review-buffer";
-import type { EstimatorTelemetry, KalmanStepSnapshot } from "../src/estimators";
+import { emptyTelemetry, MahonyEstimator, type EstimatorTelemetry, type KalmanStepSnapshot, type MahonyStepSnapshot } from "../src/estimators";
 import type { Quat } from "../src/core/quat";
 
 let pass = 0;
@@ -232,6 +237,7 @@ interface Harness {
   kalmanSnapshot: { value: KalmanStepSnapshot | null };
   sink: { value: ((snap: KalmanStepSnapshot) => void) | null };
   sinkCalls: Array<((snap: KalmanStepSnapshot) => void) | null>;
+  mahonySink: { value: ((snap: MahonyStepSnapshot) => void) | null };
   time: { value: number };
   runId: { value: number };
   cursors: Array<number | null>;
@@ -257,6 +263,7 @@ function makeHarness(reviewCapacity = 750, withEstimators = false): Harness {
   const kalmanSnapshot: Harness["kalmanSnapshot"] = { value: null };
   const sink: Harness["sink"] = { value: null };
   const sinkCalls: Harness["sinkCalls"] = [];
+  const mahonySink: Harness["mahonySink"] = { value: null };
   const time = { value: 0 };
   const runId = { value: 1 };
   const cursors: Array<number | null> = [];
@@ -275,6 +282,7 @@ function makeHarness(reviewCapacity = 750, withEstimators = false): Harness {
       sinkCalls.push(s);
       sink.value = s;
     },
+    setMahonySink: (s) => { mahonySink.value = s; },
   };
   const service = createTelemetryDiagnostics(deps, { reviewCapacity });
   return {
@@ -284,6 +292,7 @@ function makeHarness(reviewCapacity = 750, withEstimators = false): Harness {
     estimators,
     truth,
     kalmanSnapshot,
+    mahonySink,
     sink,
     sinkCalls,
     time,
@@ -498,6 +507,335 @@ test("回看：进入回看返回真实帧，退出即停止捕获且覆盖为 n
   assert.equal(h.service.state().reviewCapture, false, "退出回看应停止写入回看帧");
 });
 
+test("回看粗对准：保留对准后姿态与输入，隐藏已重置遥测，隔离对准前 ESKF 快照", () => {
+  const h = makeHarness();
+  const { service, root } = h;
+  service.setReviewCapture(true);
+  service.setEskfEnabled(true);
+  const snap = { ...makeSnapshot(), pFullFinal: Array(36).fill(1) };
+  h.kalmanSnapshot.value = snap;
+  h.sink.value!(snap);
+  h.selected.value = { ...h.selected.value!, id: "kalman", telemetry: emptyTelemetry(),
+    q: { w: Math.SQRT1_2, x: Math.SQRT1_2, y: 0, z: 0 } };
+  service.sample(makeSample(1, true));
+  h.selected.value.telemetry = makeTelemetry();
+  h.sink.value!(snap);
+  service.sample(makeSample(2));
+  service.seekReview(1);
+  service.update();
+  const frame = service.reviewOverride()!;
+  assert.equal(frame.aligned, true);
+  assert.equal(frame.eskf, null);
+  assert.equal(service.evidence().frame?.eskf, null);
+  assert.deepEqual(frame.input.consumed, makeSample(1).consumed);
+  assert.ok(Math.abs(frame.errors.totalDeg! - 90) < 1e-6);
+  const html = findByClass(root, "review-body")!.innerHTML;
+  assert.match(html, /粗对准.*遥测.*不可用/);
+  assert.doesNotMatch(html, /加计模长 0|加计有效 否|磁有效 否|correction：/);
+  assert.equal(findByClass(root, "td-obs")!.hidden, true);
+  assert.match(htmlOf(findByClass(root, "eskf-panel")!), /当前步未记录内部快照/);
+  service.seekReview(2);
+  service.update();
+  assert.equal(findByClass(root, "td-obs")!.hidden, false);
+  assert.match(findByClass(root, "review-body")!.innerHTML, /加计有效 是/);
+  assert.deepEqual(service.reviewOverride()?.eskf, snap);
+});
+
+test("回看粗对准：纯积分未重置，仍保留遥测，不能从宿主补对准前的 P", () => {
+  const h = makeHarness();
+  h.service.setReviewCapture(true);
+  h.service.setEskfEnabled(true);
+  h.kalmanSnapshot.value = makeSnapshot();
+  h.selected.value!.id = "pure";
+  h.service.sample(makeSample(1, true));
+  h.service.seekReview(1);
+  assert.ok(!h.service.reviewOverride()?.aligned);
+  assert.equal(h.service.reviewOverride()?.eskf, null);
+  assert.match(findByClass(h.root, "review-body")!.innerHTML, /加计有效 是/);
+  assert.ok(h.service.events().some(event => event.kind === "align"));
+});
+
+test("回看逐帧：旧帧在最近 10 s 窗外，按实际相邻帧跨不等间隔，边界、停采和换轮安全", () => {
+  const h = makeHarness();
+  const { service, cursors } = h;
+  service.setReviewCapture(true);
+  for (const t of [1, 1.125, 2, 25]) service.sample(makeSample(t));
+  service.seekReview(1.125);
+  service.setReviewCapture(false);
+  for (const delta of [-1, -1, 1, 1, 1, 1] as const) service.stepReview(delta);
+  assert.deepEqual(cursors, [1.125, 1, 1.125, 2, 25]);
+  assert.equal(service.reviewOverride()?.seq, 3);
+  assert.equal(service.state().reviewCapture, false);
+  h.runId.value++;
+  service.stepReview(-1);
+  assert.equal(service.reviewOverride(), null);
+  assert.equal(cursors[cursors.length - 1], null);
+});
+
+for (const action of ["prev", "evidence-max"]) {
+  test(`回看：手动停采后 ${action} 切换历史帧不重启采集`, () => {
+    const { root, service, selected } = makeHarness();
+    service.setReviewCapture(true);
+    selected.value!.q = { w: Math.SQRT1_2, x: Math.SQRT1_2, y: 0, z: 0 };
+    service.sample(makeSample(0));
+    selected.value!.q = Q0;
+    service.sample(makeSample(1));
+    service.setReviewCapture(false);
+
+    findByAttr(root, "data-review-action", "toggle")!.click();
+    assert.equal(service.reviewOverride()?.seq, 1);
+    assert.equal(service.state().reviewCapture, true, "首次进入回看仍自动采集");
+    const capture = findByClass(root, "td-capture-toggle")!;
+    capture.click();
+    assert.equal(service.state().reviewCapture, false);
+    findByAttr(root, "data-review-action", action)!.click();
+    assert.equal(service.reviewOverride()?.seq, 0);
+    assert.equal(service.state().reviewCapture, false);
+    service.seekReview(1);
+    assert.equal(service.reviewOverride()?.seq, 1);
+    assert.equal(capture.getAttribute("aria-pressed"), "false");
+    service.sample(makeSample(2));
+    assert.equal(service.state().reviewFrames, 2);
+  });
+}
+
+// 只执行 main 的实际展示函数，避免启动页面、WebGL 和生产解算循环。
+const main = ts.createSourceFile("main.ts", readFileSync(new URL("../src/main.ts", import.meta.url), "utf8"), ts.ScriptTarget.ESNext);
+const displayNames = new Set([
+  "updateReadouts", "showAngles", "quatText", "fmtSigned", "fmtVec", "fmtDps", "fmtMetric",
+  "updateTelemetry", "telemetryLine", "detailRows", "updateSourceChip", "cursorText",
+]);
+const displayCode = ts.transpileModule(main.statements.filter((node) => {
+  if (ts.isFunctionDeclaration(node)) return displayNames.has(node.name?.text ?? "");
+  return ts.isVariableStatement(node) && displayNames.has(node.declarationList.declarations[0].name.getText(main));
+}).map((node) => node.getText(main)).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+
+function displayHarness(h: Harness) {
+  const elements = new Map<string, ReturnType<typeof makeElement>>();
+  function makeElement() {
+    return { textContent: "", innerHTML: "", style: {}, classList: { add() {}, remove() {} },
+      getAttribute() { return null; },
+      cells: Array.from({ length: 4 }, () => ({ textContent: "" })) };
+  }
+  const $ = (id: string) => {
+    if (!elements.has(id)) elements.set(id, makeElement());
+    return elements.get(id)!;
+  };
+  const live = h.selected.value!;
+  const state = { simTime: 8, source: live.id, view: "attitude", lastImu: makeSample(8).raw };
+  state.lastImu.gyro = [1, 2, 3];
+  const chart = { sampleAt: () => ({ values: [99] }), timeRange: () => ({ t1: 7.96 }) };
+  const arrow = () => ({ setDirection() {}, setColor() {} });
+  const view = runInNewContext(displayCode + `\n(review) => {
+    updateSourceChip(review);
+    updateReadouts(review);
+    updateTelemetry(review);
+    return cursorText(review?.t ?? 1.25, review);
+  }`, {
+    $, state, diagnosticsApi: h.service, fixedList, qToEuler, DEG, qAngleBetween, Color, Vector3, performance,
+    selectedQ: () => live.q, activeEstimator: () => live, referenceQ: () => Q0,
+    hasGroundTruth: () => true, currentReferenceKind: () => "groundTruth", truthSeries: { label: "模拟真值" },
+    sourceLabel: () => live.label, sourceColor: () => "", dataSourceLabel: () => "模拟", ests: [live],
+    attChart: chart, errChart: chart, telState: { visible: true, disturbedUntil: Infinity }, TEL_HOLD_SEC: 1.5,
+    uiWorkCounters: { telemetryAttempts: 0, telemetryWrites: 0 }, telDetailCache: "", updateCovEllipsoid() {},
+    sceneHandles: { gravityArrows: { group: {}, predicted: arrow(), measured: arrow() } }, toDisplayVec: (v: number[]) => v,
+  });
+  return { $, state, render: (): string => view(h.service.reviewOverride()) };
+}
+
+function selectPeak() {
+  const h = makeHarness();
+  h.service.setReviewCapture(true);
+  h.service.sample(makeSample(1));
+  h.selected.value!.q = { w: Math.SQRT1_2, x: Math.SQRT1_2, y: 0, z: 0 };
+  h.selected.value!.telemetry = makeTelemetry({ rawGyro: [0.1, 0.2, 0.3], detail: { alignErrorDeg: 12, accelWeight: 0.25 } });
+  const peak = makeSample(1.25);
+  peak.raw.times = { gyro: 1.21, accel: 1.22, mag: 1.23 };
+  h.service.sample({ ...peak, sourceT: 1.3 });
+  h.selected.value = { ...h.selected.value!, id: "madg", label: "Madgwick", q: { ...Q0 },
+    telemetry: makeTelemetry({ rawGyro: [1, 2, 3], detail: { residual: 0.8, alignErrorDeg: 35 } }) };
+  h.service.sample(makeSample(2));
+  const picked = h.service.seekEvidence(0);
+  assert.equal(picked.frame?.seq, 1);
+  h.time.value = 8;
+  h.service.sample(makeSample(8));
+  h.service.update();
+  assert.equal(h.cursors[h.cursors.length - 1], 1.25);
+  assert.deepEqual(h.service.reviewOverride()?.q, picked.frame.estimate.q);
+  return h;
+}
+
+test("回看玻璃盒：粗对准后的零遥测不报加计失效，普通帧恢复读数", () => {
+  const h = makeHarness();
+  h.service.setReviewCapture(true);
+  h.service.sample(makeSample(0));
+  h.selected.value!.telemetry = emptyTelemetry();
+  h.service.sample(makeSample(1, true));
+  h.service.seekReview(1);
+  const { $, render } = displayHarness(h);
+  render();
+  assert.match($("tel-status").textContent, /粗对准.*不可用/);
+  assert.doesNotMatch($("tel-status").textContent, /失效|自由落体|受扰/);
+  assert.equal($("tel-rawgyro").textContent, "不可用");
+  h.service.stepReview(-1);
+  render();
+  assert.doesNotMatch($("tel-status").textContent, /粗对准/);
+  assert.notEqual($("tel-rawgyro").textContent, "不可用");
+});
+
+test("A5 历史峰值与实时分离：模型、四元数、欧拉角、IMU、游标和独立时钟，退出恢复", () => {
+  const h = selectPeak();
+  const { $, state, render } = displayHarness(h);
+  const cursor = render();
+  assert.equal($("readout-quat").textContent, "模型 q = [0.7071, 0.7071, 0.0000, 0.0000]");
+  assert.equal($("readout-euler").cells[1].textContent, "+90.0");
+  assert.equal($("readout-true").cells[1].textContent, "+0.0");
+  assert.match($("readout-source").textContent, /回看.*#1.*seq 1.*互补滤波/);
+  assert.match($("readout-imu").innerHTML, /\+5\.7, \+11\.5, \+17\.2/);
+  assert.match($("readout-imu").innerHTML, /源.*1\.300.*消费.*1\.250/);
+  assert.match(cursor, /^t = 1\.250 s.*#1.*seq 1.*互补滤波.*90\.00/);
+  assert.doesNotMatch(cursor, /99\.0/);
+  assert.match($("clock").textContent, /实时/);
+  assert.match($("charts-meta").textContent, /实时.*7\.960/);
+  state.simTime = 9;
+  assert.equal(render(), cursor);
+  assert.match($("clock").textContent, /9\.0/);
+  assert.equal($("readout-euler").cells[1].textContent, "+90.0");
+  findByAttr(h.root, "data-review-action", "exit")!.click();
+  assert.equal(h.cursors[h.cursors.length - 1], null);
+  render();
+  assert.match($("readout-source").textContent, /模型显示：Madgwick/);
+  assert.equal($("readout-euler").cells[1].textContent, "+0.0");
+  assert.match($("readout-imu").innerHTML, /\+57\.3/);
+  assert.equal($("clock").textContent, "t = 9.0 s");
+  assert.doesNotMatch($("charts-meta").textContent, /回看|实时/);
+});
+
+test("A5 玻璃盒只用峰值算法和遥测，不混入实时恢复窗或另一算法详情", () => {
+  const h = selectPeak();
+  const { $, render } = displayHarness(h);
+  render();
+  assert.equal($("tel-err-roll").textContent, "+90.00°");
+  assert.equal($("tel-err-total").textContent, "90.00°");
+  assert.equal($("tel-alignerr").textContent, "12.00°");
+  assert.match($("tel-rawgyro").textContent, /\+5\.7/);
+  assert.match($("tel-detail").innerHTML, /25\.0%/);
+  assert.doesNotMatch($("tel-detail").innerHTML, /目标残差|\+0\.0°/);
+  assert.match($("tel-status").textContent, /回看.*互补滤波/);
+  assert.doesNotMatch($("tel-status").textContent, /刚从受扰/);
+  findByAttr(h.root, "data-review-action", "exit")!.click();
+  render();
+  assert.equal($("tel-alignerr").textContent, "35.00°");
+  assert.match($("tel-detail").innerHTML, /目标残差/);
+  assert.doesNotMatch($("tel-status").textContent, /回看/);
+});
+
+test("A5 源帧、各通道采样时刻和子步消费时刻分别保存，覆盖副本隔离", () => {
+  const h = selectPeak();
+  const peak = h.service.evidence().frame!;
+  assert.equal(peak.input.sourceT, 1.3);
+  assert.equal(peak.t, 1.25);
+  const html = findByClass(h.root, "review-body")!.innerHTML;
+  assert.match(html, /源.*1\.300.*消费.*1\.250/);
+  assert.match(html, /陀螺 1\.210 s · 加计 1\.220 s · 磁 1\.230 s/);
+  const override = h.service.reviewOverride()!;
+  assert.equal(override.runId, peak.runId);
+  assert.equal(override.seq, peak.seq);
+  assert.deepEqual(override.input, peak.input);
+  assert.deepEqual(override.telemetry, peak.telemetry);
+  override.input.raw.gyro[0] = override.q.w = override.telemetry.detail.alignErrorDeg = 99;
+  assert.deepEqual(h.service.evidence().frame, peak);
+  assert.deepEqual(h.service.reviewOverride()?.q, peak.estimate.q);
+});
+
+test("A5 无真值和时间戳时明确不可用，切轮即使尚未 update 也不显示旧帧", () => {
+  const h = makeHarness();
+  h.truth.value = { kind: "mahony", label: "Mahony 基准", q: null };
+  h.service.setReviewCapture(true);
+  h.service.sample(makeSample(1));
+  h.service.seekReview(1);
+  const { $, render } = displayHarness(h);
+  render();
+  assert.equal($("readout-true").cells[1].textContent, "—");
+  for (const key of ["roll", "pitch", "yaw", "total"]) assert.equal($(`tel-err-${key}`).textContent, "不可用");
+  assert.match($("readout-imu").innerHTML, /源.*不可用.*消费.*1\.000/);
+  assert.match(findByClass(h.root, "review-body")!.innerHTML, /通道时间戳.*不可用/);
+  h.runId.value++;
+  assert.equal(h.service.reviewOverride(), null);
+  h.service.reset(h.runId.value);
+  assert.equal(h.service.evidence().frame, null);
+  assert.equal(h.cursors[h.cursors.length - 1], null);
+});
+
+test("A5 换源读取的首拍与缓冲淘汰均撤销覆盖，观测面板不滞后一拍", () => {
+  const h = selectPeak();
+  h.runId.value++;
+  assert.equal(h.service.reviewOverride(), null, "换轮后不能再返回旧轮模型");
+  h.service.reset(h.runId.value);
+  assert.match(findByClass(h.root, "obs-panel")!.textContent, /Madgwick/);
+  const short = makeHarness(1);
+  short.service.setReviewCapture(true);
+  short.service.sample(makeSample(0));
+  short.service.seekReview(0);
+  short.selected.value!.id = "madg";
+  short.selected.value!.label = "Madgwick";
+  short.service.sample(makeSample(1));
+  short.service.update();
+  assert.equal(short.service.reviewOverride(), null);
+  assert.equal(short.cursors[short.cursors.length - 1], null);
+  assert.match(findByClass(short.root, "obs-panel")!.textContent, /Madgwick/);
+});
+
+test("C4 Mahony 只绑定同一消费子步，停采、换轮不复用旧快照", () => {
+  const h = makeHarness();
+  const est = new MahonyEstimator();
+  h.selected.value = { ...h.selected.value!, id: "mahony", label: "Mahony" };
+  h.service.setReviewCapture(true);
+  h.service.setMahonyEnabled(true);
+  est.diagnostics = h.mahonySink.value!;
+  h.time.value = 1.25;
+  est.update([0, 0, 0.1], [0, 0, 9.81], [30, 0, 40], 0.05);
+  h.selected.value.q = est.q;
+  h.service.sample({ ...makeSample(1.05), dt: 0.05, sourceT: 1.2 });
+  h.service.seekReview(1.05);
+  assert.deepEqual(h.service.evidence().frame?.mahony?.qFinal, est.q);
+  h.service.sample({ ...makeSample(1.1), sourceT: 1.2 });
+  h.service.seekReview(1.1);
+  assert.equal(h.service.evidence().frame?.mahony, null);
+  h.runId.value++;
+  est.update([0, 0, 0.2], [0, 0, 9.81], [30, 0, 40], 0.05);
+  h.selected.value.q = est.q;
+  h.service.sample(makeSample(0.05));
+  h.service.update(); // 先撤销上一轮的历史覆盖，再定位当前轮。
+  assert.equal(h.service.reviewOverride(), null);
+  h.service.seekReview(0.05);
+  assert.deepEqual(h.service.evidence().frame?.mahony?.qFinal, est.q, "换轮首帧也保留本次更新");
+  h.service.setMahonyEnabled(false);
+  assert.equal(h.mahonySink.value, null);
+  h.service.reset(2);
+  assert.equal(h.service.evidence().frame, null);
+});
+
+test("A5 回放拆步时 ESKF 跟随同一消费子步，不使用尚未推进的宿主时钟", () => {
+  const h = makeHarness();
+  h.service.setReviewCapture(true);
+  h.service.setEskfEnabled(true);
+  h.time.value = 1;
+  const snap = { ...makeSnapshot(), dt: 0.05 };
+  h.sink.value!(snap);
+  h.service.sample({ ...makeSample(1.05), dt: 0.05, sourceT: 1.2 });
+  h.service.seekReview(1.05);
+  assert.deepEqual(h.service.evidence().frame?.eskf, snap);
+  h.service.sample({ ...makeSample(1.1), sourceT: 1.2 });
+  h.service.seekReview(1.1);
+  assert.equal(h.service.evidence().frame?.eskf, null, "没有新快照时不串用前一个子步");
+  h.time.value = 1.25; // 新源帧已入队，当前仍在排空 1.2 s 的旧帧。
+  h.sink.value!(snap);
+  h.service.sample({ ...makeSample(1.15), dt: 0.05, sourceT: 1.2 });
+  h.service.seekReview(1.15);
+  assert.deepEqual(h.service.evidence().frame?.eskf, snap, "积压子步也必须记录本次快照");
+});
+
 test("TQ-05 回看 Inspector：历史帧与实时快照各用自己时刻，缺快照不回退", () => {
   const h = makeHarness();
   const snapshot = makeSnapshot();
@@ -636,6 +974,10 @@ test("证据 API：空帧与 reset 后返回结构化空结果，不调用场景
   assert.deepEqual(result.events, []);
   assert.match(result.note, /没有可回看的帧|还没有可回看的帧/);
   assert.equal(h.service.evidence().note, result.note, "失败提示必须可从 evidence() 立即读到");
+  findByAttr(h.root, "data-review-action", "toggle")!.click();
+  assert.equal(h.service.state().reviewActive, false);
+  assert.equal(h.service.state().reviewCapture, false);
+  assert.match(h.service.evidence().note, /还没有可回看的帧/);
 
   h.service.setReviewCapture(true);
   h.service.sample(makeSample(0));

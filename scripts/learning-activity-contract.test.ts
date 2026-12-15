@@ -2,7 +2,7 @@
  * F-02 学习活动的独立契约测试。
  *
  * 不启动浏览器、不依赖 main.ts：
- *  1. 5 道活动的数据完整性、证据指向现有实验、文档锚点真实存在；
+ *  1. 6 道活动的数据完整性、证据指向现有实验、文档锚点真实存在；
  *  2. 三种预测类型的格式与范围校验；
  *  3. 预测—证据对照：一致 / 相反 / 无法判断，且不从文字反推对错；
  *  4. 状态机、预测锁定、运行绑定、旧 runRef 隔离、失败/取消不泄露答案；
@@ -12,7 +12,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { cloneExperimentConfig, defaultExperimentConfig } from "../src/core/experiment-config";
 import { DEG, RAD, qAngleBetween, qFromEuler } from "../src/core/quat";
-import { runExperimentDetailed } from "../src/core/runner";
+import { PureGyroEstimator } from "../src/estimators";
+import { MetricAccumulator, runExperimentDetailed } from "../src/core/runner";
 import { buildComparisonPair, COMPARISON_AFFECTED_PATHS, comparisonDiff } from "../src/core/comparison-config";
 import { LEARNING_CLAIMS } from "../src/ui/learning-claims";
 import { EXPERIMENTS } from "../src/ui/experiments";
@@ -44,7 +45,7 @@ import {
   type ActivityStateResult,
   type RunRef,
 } from "../src/ui/activity-state";
-import { configDigest, evidenceRunConfigs, teachingBaseConfig } from "../src/ui/learning-panel";
+import { configDigest, evidenceFromRun, evidenceFromRuns, evidenceRunConfigs, teachingBaseConfig } from "../src/ui/learning-panel";
 
 let pass = 0;
 let fail = 0;
@@ -100,6 +101,7 @@ const EXPECTED_ACTIVITY_IDS = [
   "mahony-ki-bias",
   "gimbal-lock-two-controls",
   "sensor-delay-omega-tau",
+  "madgwick-beta-scan",
 ] as const;
 const MAIN_ACTIVITY = "drift-linear-10s";
 const MULTI_ACTIVITY = "accel-yaw-unobservable";
@@ -113,6 +115,10 @@ const VALID_METRICS = new Set([
   "max",
   "p50",
   "p95",
+  "last",
+  "steadyMean",
+  "steadyErrorStdDeg",
+  "steadyN",
   "steadyRmse",
   "tiltRmse",
   "yawRmse",
@@ -162,8 +168,8 @@ function cloneActivity(item: LearningActivity): LearningActivity {
   return JSON.parse(JSON.stringify(item)) as LearningActivity;
 }
 
-test("活动数据完整性：恰好 5 道，ID 唯一，字段与证据齐全", () => {
-  assert.equal(LEARNING_ACTIVITIES.length, 5, "首批必须恰好 5 道题");
+test("活动数据完整性：恰好 6 道，ID 唯一，字段与证据齐全", () => {
+  assert.equal(LEARNING_ACTIVITIES.length, 6, "学习活动必须恰好 6 道题");
   assert.deepEqual(
     [...LEARNING_ACTIVITIES.map((item) => item.id)].sort(),
     [...EXPECTED_ACTIVITY_IDS].sort(),
@@ -318,6 +324,7 @@ test("FIX-01 证据模型：五题的 evidencePatch / evidencePredicates 与方�
   });
   assert.deepEqual(ki.evidenceRuns, [
     { id: "B", patch: { estimators: { mahony: { params: { ki: 0.05 } } } } },
+    { id: "C", patch: { estimators: { mahony: { params: { ki: 0.5 } } } } },
   ]);
   assert.deepEqual(ki.evidencePredicates, {
     "integral-removes-step": {
@@ -327,7 +334,7 @@ test("FIX-01 证据模型：五题的 evidencePatch / evidencePredicates 与方�
       op: "lt",
       run: "B",
       otherRun: "A",
-      minDelta: 0.5,
+      minDelta: 1,
     },
     "both-remove-step": { kind: "always-false" },
     "larger-always-better": { kind: "always-false" },
@@ -366,6 +373,10 @@ test("FIX-01 证据模型：五题的 evidencePatch / evidencePredicates 与方�
       );
     }
     for (const choice of item.choices ?? []) {
+      if (item.id === "madgwick-beta-scan") {
+        assert.equal(item.evidencePredicates![choice.id].kind, "metric-compare-runs", "β 的三个选项都须比较两组实测均值");
+        continue;
+      }
       if ((item.correctChoiceIds ?? []).includes(choice.id)) continue;
       assert.equal(
         item.evidencePredicates![choice.id].kind,
@@ -451,7 +462,7 @@ test("FIX-01 目录解析：非法 patch / 谓词 / 运行引用被拒绝", () =
     estimator: "mahony",
     metric: "steadyRmse",
     op: "lt",
-    run: "C",
+    run: "D",
     otherRun: "A",
   };
   assert.ok(
@@ -459,6 +470,15 @@ test("FIX-01 目录解析：非法 patch / 谓词 / 运行引用被拒绝", () =
       error.includes("已存在的运行"),
     ),
   );
+
+  for (const tolerance of [-1, NaN, Infinity, "1"]) {
+    const beta = cloneActivity(activity("madgwick-beta-scan"));
+    Object.assign(beta.evidencePredicates!["beta-no-effect"], { tolerance });
+    assert.ok(parseLearningActivities([beta]).errors.some(error => error.includes("tolerance")));
+  }
+  const mixed = cloneActivity(ki);
+  Object.assign(mixed.evidencePredicates!["integral-removes-step"], { tolerance: 1 });
+  assert.ok(parseLearningActivities([mixed]).errors.some(error => error.includes("tolerance")));
 
   const runsWithoutPatch = cloneActivity(ki);
   delete runsWithoutPatch.evidencePatch;
@@ -489,6 +509,89 @@ test("FIX-01 目录解析：非法 patch / 谓词 / 运行引用被拒绝", () =
   assert.deepEqual(parseLearningActivities(LEARNING_ACTIVITIES).errors, []);
 });
 
+test("C2 先升后降：末帧 18° 命中，峰值 23° 不得进入反馈", () => {
+  const item = activity(MAIN_ACTIVITY);
+  const stats = new MetricAccumulator({ plannedEndSec: 10 });
+  for (const [t, deg] of [[0, 0], [5, 23], [10, 18]]) {
+    stats.observe(t);
+    stats.add(deg, qFromEuler(0, 0, deg * RAD), t);
+  }
+  const metric = stats.summary(new PureGyroEstimator());
+  assert.equal(metric.max, 23);
+  assert.equal(metric.last, 18);
+  const prediction = { kind: "range", min: 17, max: 19, unit: "°" } as const;
+  const result = evidenceFromRun(item, prediction, [metric]);
+  assert.ok(result.ok);
+  assert.match(result.evidence.text, /末帧误差.*18/);
+  assert.equal(comparePrediction(item, prediction, { numeric: result.evidence.numeric }).verdict, "consistent");
+  assert.equal(comparePrediction(item, prediction, { numeric: metric.max }).verdict, "inconsistent");
+  const config = evidenceRunConfigs(teachingBaseConfig(), item)[0].config;
+  config.imu.gyroBiasDps = 3;
+  const last = runExperimentDetailed(config).metrics.find(m => m.id === "pure")!.last!;
+  assert.equal(last.toFixed(2), "29.74");
+  console.log(`C2 0→23→18°，${result.evidence.text}，3°/s × 10 s 末帧 ${last}°`);
+});
+
+test("C2 范围按两位显示值含端点判定，原始证据和合理区间检查保留精度", () => {
+  const item = activity(MAIN_ACTIVITY);
+  const { metrics } = runExperimentDetailed(evidenceRunConfigs(teachingBaseConfig(), item)[0].config);
+  const raw = metrics.find(m => m.id === "pure")!.last!;
+  assert.ok(raw > 19.83 && raw < 19.835);
+  const prediction = { kind: "range", min: 19, max: 19.83, unit: "°" } as const;
+  const built = evidenceFromRun(item, prediction, metrics);
+  assert.ok(built.ok);
+  assert.match(built.evidence.text, /19\.83 °/);
+  const result = comparePrediction(item, prediction, { numeric: built.evidence.numeric, text: built.evidence.text });
+  assert.equal(result.verdict, "consistent", result.explanation);
+  assert.equal(built.evidence.numeric, raw);
+  assert.equal(metrics.find(m => m.id === "pure")!.last, raw);
+  const grade = (min: number | null, max: number | null, numeric: number) =>
+    comparePrediction(item, { ...prediction, min, max }, { numeric }).verdict;
+  assert.equal(grade(19.83, null, 19.829), "consistent");
+  assert.equal(grade(null, 19.82, raw), "inconsistent");
+  assert.equal(grade(19.831, null, 19.834), "inconsistent", "不对用户输入取整或加容差");
+  assert.equal(grade(15, 25, 25.001), "undetermined");
+  assert.equal(grade(15, 25, 14.999), "undetermined");
+  assert.equal(comparePrediction(activity(DELAY_ACTIVITY), { ...prediction, min: 6, max: 6 }, { numeric: 5.999 }).verdict, "consistent");
+});
+
+test("C3 用原始序列独立复算 β 扫描的 12–20 s 闭区间统计", () => {
+  const item = activity("madgwick-beta-scan");
+  const configs = evidenceRunConfigs(teachingBaseConfig(), item);
+  assert.deepEqual(configs.map(r => r.config.estimators.madg.params.beta), [0.05, 0.5]);
+  const control = cloneExperimentConfig(configs[0].config);
+  control.estimators.madg.params.beta = 0.5;
+  assert.deepEqual(control, configs[1].config);
+  const runs = configs.map(({id, config}) => {
+    const {series, metrics, termination} = runExperimentDetailed(config);
+    assert.equal(termination.reason, "completed");
+    const trace = series.find(s => s.id === "madg")!;
+    const errors = trace.errDeg.filter((_, i) => trace.t[i] >= 12 && trace.t[i] <= 20 + 1e-9);
+    const mean = errors.reduce((sum, v) => sum + v, 0) / errors.length;
+    const std = Math.sqrt(errors.reduce((sum, v) => sum + (v - mean) ** 2, 0) / errors.length);
+    const metric = metrics.find(m => m.id === "madg")!;
+    assert.equal(errors.length, 4001);
+    assert.equal(metric.steadyN, errors.length);
+    assert.equal(metric.steadyFromSec, 12);
+    assert.equal(metric.last, errors[errors.length - 1]);
+    assert.ok(Math.abs(metric.steadyMean! - mean) < 1e-10);
+    assert.ok(Math.abs(metric.steadyErrorStdDeg! - std) < 1e-10);
+    console.log(`β=${config.estimators.madg.params.beta} N=${errors.length} μ=${mean} σ=${std} 末帧=${metric.last}`);
+    return {id, metrics};
+  });
+  const answer = {kind: "single", choiceId: "beta-half-lower"} as const;
+  const result = evidenceFromRuns(item, answer, runs);
+  assert.ok(result.ok && result.evidence.passed);
+  const a = runs[0].metrics.find(m => m.id === "madg")!;
+  const b = runs[1].metrics.find(m => m.id === "madg")!;
+  assert.ok(a.steadyErrorStdDeg! > b.steadyErrorStdDeg!);
+  const feedback = comparePrediction(item, answer, { ...result.evidence, passed: result.evidence.passed }).explanation;
+  assert.match(feedback, /B=1\.77 °.*A=6\.63 °.*4\.86 °/);
+  assert.doesNotMatch(feedback, /谓词|适配器|\d+\.\d{6}/);
+  delete runs[1].metrics.find(m => m.id === "madg")!.steadyErrorStdDeg;
+  assert.equal(evidenceFromRuns(item, answer, runs).ok, false);
+});
+
 test("FIX-01 实测反例：patch 真跑后落在题面区间/谓词成立", () => {
   const drift = activity(MAIN_ACTIVITY);
   const driftRuns = evidenceRunConfigs(teachingBaseConfig(), drift);
@@ -497,8 +600,8 @@ test("FIX-01 实测反例：patch 真跑后落在题面区间/谓词成立", () 
   const driftPure = driftResult.metrics.find((item) => item.id === "pure")!;
   assert.equal(driftResult.termination.reason, "completed");
   assert.ok(
-    driftPure.max >= 15 && driftPure.max <= 25,
-    `pure.max=${driftPure.max} 不在 15–25°`,
+    driftPure.last !== undefined && Math.abs(driftPure.last - 19.83) < 0.005,
+    `pure.last=${driftPure.last} 与 10 s 末值不符`,
   );
 
   const yaw = activity(MULTI_ACTIVITY);
@@ -518,13 +621,14 @@ test("FIX-01 实测反例：patch 真跑后落在题面区间/谓词成立", () 
 
   const ki = activity(CHOICE_ACTIVITY);
   const kiConfigs = evidenceRunConfigs(teachingBaseConfig(), ki);
-  assert.deepEqual(kiConfigs.map((item) => item.id), ["A", "B"]);
+  assert.deepEqual(kiConfigs.map((item) => item.id), ["A", "B", "C"]);
   const steady = kiConfigs.map((item) => {
     const result = runExperimentDetailed(item.config);
     assert.equal(result.termination.reason, "completed");
     return result.metrics.find((metric) => metric.id === "mahony")!.steadyRmse;
   });
-  assert.ok(steady[1] < steady[0], `B.steady=${steady[1]} 应小于 A.steady=${steady[0]}`);
+  assert.ok(steady[2] < steady[1]);
+  assert.ok(steady[1] < steady[0] - 1, `B.steady=${steady[1]} 应小于 A.steady=${steady[0]}`);
 
   const delay = activity(DELAY_ACTIVITY);
   const delayResult = runExperimentDetailed(
@@ -558,8 +662,13 @@ test("TR-04 Ki 永久反例：0.5 在当前窗口更低，错误项只能是否�
     assert.equal(metric.steadyMode, "exact");
     return metric.steadyRmse;
   });
-  console.log(`Ki 20 s steadyRmse：0=${steady[0]}，0.05=${steady[1]}，0.5=${steady[2]}，A−B=${steady[0] - steady[1]}°`);
+  const gain = steady[0] - steady[1];
+  console.log(`Ki 20 s steadyRmse：0=${steady[0]}，0.05=${steady[1]}，0.5=${steady[2]}，A−B=${gain}°`);
+  assert.ok(gain > 1 && steady[1] > 0, "Ki=0.05 在本窗口降低超过 1°，仍有残差");
   assert.ok(steady[2] < steady[1], "固定窗口内 Ki=0.5 确实更低，不能把这一事实判假");
+  for (const value of [...steady, gain]) {
+    assert.ok(ki.explanation.includes(`${value.toFixed(2)}°`), `Ki 解释缺少同条件实测值 ${value.toFixed(2)}°`);
+  }
   assert.deepEqual(ki.choices!.map((choice) => choice.id), [
     "integral-removes-step", "both-remove-step", "larger-always-better", "startup-only",
   ], "必须保留四个选项及稳定 id");
@@ -634,14 +743,13 @@ test("活动目录解析：合法目录原样通过，重复 id / 未知指标 /
   assert.ok(parseLearningActivities([]).errors.length > 0);
 });
 
-test("文档页与锚点真实存在，且 5 道题都指回 labs#l-exercise", () => {
+test("文档页与锚点真实存在，且 6 道题都指回对应练习小节", () => {
+  const anchors = new Map([["drift-linear-10s", "l-exercise-1"], ["accel-yaw-unobservable", "l-exercise-3"], ["mahony-ki-bias", "l-exercise-5"], ["madgwick-beta-scan", "l-exercise-4"], ["gimbal-lock-two-controls", "l-exercise-7"], ["sensor-delay-omega-tau", "l-exercise-11"]]);
   for (const item of LEARNING_ACTIVITIES) {
     assert.ok(docPages.has(item.doc.page), `${item.id} 文档页不存在：${item.doc.page}`);
-    if (item.doc.anchor) {
-      assert.ok(htmlIds.has(item.doc.anchor), `${item.id} 文档锚点不存在：${item.doc.anchor}`);
-    }
     assert.equal(item.doc.page, "labs", `${item.id} 应指向实验与练习页`);
-    assert.equal(item.doc.anchor, "l-exercise", `${item.id} 应指向 12 道练习小节`);
+    assert.equal(item.doc.anchor, anchors.get(item.id), `${item.id} 应指向对应练习小节`);
+    assert.ok(item.doc.anchor && htmlIds.has(item.doc.anchor), `${item.id} 文档锚点不存在：${item.doc.anchor}`);
   }
 });
 
@@ -721,6 +829,8 @@ test("预测格式校验：三种类型、范围边界与非法输入", () => {
     false,
   );
 
+  assert.equal(predictionLabel(drift, { kind: "range", min: null, max: 1, unit: "°" }), "≤ 1 °");
+  assert.equal(predictionLabel(drift, { kind: "range", min: 2, max: null, unit: "°" }), "≥ 2 °");
   const rangeLabel = predictionLabel(drift, { kind: "range", min: 15, max: 25, unit: "°" });
   assert.ok(rangeLabel.includes("15") && rangeLabel.includes("25") && rangeLabel.includes("°"));
   const multiLabel = predictionLabel(multi, { kind: "multiple", choiceIds: allIds });
@@ -1231,7 +1341,7 @@ test("模块边界：无 DOM、无持久化、无时间/随机源", () => {
   );
 });
 
-test("TQ-06 双运行证据：计划/结果整体绑定，错侧与缺结果都拒绝", () => {
+test("TQ-06 三运行证据：计划/结果整体绑定，错侧与缺结果都拒绝", () => {
   const activity = LEARNING_ACTIVITIES.find((item) => item.id === "mahony-ki-bias")!;
   const configs = evidenceRunConfigs(teachingBaseConfig(), activity);
   const plan = configs.map((item) => ({ runId: item.id, configDigest: item.digest }));
@@ -1242,6 +1352,7 @@ test("TQ-06 双运行证据：计划/结果整体绑定，错侧与缺结果都�
   const results = [
     { runId: "A", termination: "completed", metrics: [metric("mahony", 2.63)] },
     { runId: "B", termination: "completed", metrics: [metric("mahony", 1.38)] },
+    { runId: "C", termination: "completed", metrics: [metric("mahony", 0.56)] },
   ];
   let state = createActivityState();
   let r = startAttempt(state, activity.id, activity.version);
@@ -1266,14 +1377,14 @@ test("TQ-06 双运行证据：计划/结果整体绑定，错侧与缺结果都�
   state = (completed as any).state;
   const record = exportActivityRecord(state);
   assert.deepEqual(record.attempts[0].evidencePlan, plan);
-  assert.equal(record.attempts[0].runResults?.length, 2);
+  assert.equal(record.attempts[0].runResults?.length, 3);
   assert.equal(record.attempts[0].runResults?.[1].metrics[0].steadyRmse, 1.38);
 
   // 改变 B 的摘要：旧计划不能复用到新侧。
   let bad = createActivityState();
   bad = (startAttempt(bad, activity.id, activity.version) as any).state;
   bad = (submitPrediction(bad, { kind: "single", choiceId: "integral-removes-step" }) as any).state;
-  const wrongPlan = [plan[0], { runId: "B", configDigest: "ffffffffffffffff" }];
+  const wrongPlan = [plan[0], { runId: "B", configDigest: "ffffffffffffffff" }, plan[2]];
   const badBound = bindRun(bad, runRef, configs[0].digest, wrongPlan);
   assert.equal(badBound.ok, true);
   bad = (badBound as any).state;
@@ -1306,11 +1417,16 @@ test("TR-02 教材门控数字与 runner 实测一致（20 s 窗口）", () => {
   assert.ok(host.includes(`data-claim-baseline="${claim.baselineExperimentId}"`));
   assert.ok(host.includes(`data-claim-target="${claim.targetId}"`));
   assert.ok(host.includes(`data-claim-window="${claim.expectation.durationSec}"`));
+  const exercise = html.match(/<div\s+data-claim="exercise-gate-rescue"[^>]*>/)?.[0];
+  assert.equal(exercise, host.replace('"claim-gate-rescue"', '"exercise-gate-rescue"'), "第 2 题须复用实测过的门控基线、变量和时间窗");
+  assert.equal(((Math.hypot(9.81, 4) / 9.81 - 1) * 100).toFixed(1), "8.0");
+  assert.equal((Math.atan(4 / 9.81) * DEG).toFixed(1), "22.2");
   const gate = EXPERIMENTS.find((item) => item.id === claim.baselineExperimentId)!;
   assert.deepEqual(gate.sliders, {
     "imu-lin-accel": 4, "imu-vibration": 0.1, "imu-gyro-bias": 1, "imu-mag-noise": 0.8,
-  }, "不挑参数制造通过，保留生产实验参数");
-  assert.deepEqual(gate.checks, { "gate-toggle": true, "telemetry-toggle": true });
+    "mahony-kp": 1, "mahony-ki": 0.05,
+  }, "门控实验须覆盖上一轮调参留下的 Mahony 增益");
+  assert.deepEqual(gate.checks, { "mag-enable": false, "gate-toggle": true, "telemetry-toggle": true });
   assert.deepEqual(gate.selects, { "scenario-select": "violent", "source-select": "mahony" });
 
   // 生产动作 resetExperimentBaseline → gate 覆盖 → 门控关 → 冻结 → accel-gate 配对。
@@ -1324,6 +1440,12 @@ test("TR-02 教材门控数字与 runner 实测一致（20 s 窗口）", () => {
   } as const;
   for (const id of Object.keys(sliderFields) as (keyof typeof sliderFields)[]) {
     base.imu[sliderFields[id]] = gate.sliders![id];
+  }
+  base.estimators.mahony.params = {
+    kp: gate.sliders!["mahony-kp"], ki: gate.sliders!["mahony-ki"],
+  };
+  for (const [id, tuning] of Object.entries(base.estimators)) {
+    tuning.magEnabled = id !== "pure" && gate.checks!["mag-enable"];
   }
   for (const id of ["comp", "mahony", "madg"] as const) base.estimators[id].accelGate = false;
 
@@ -1376,7 +1498,18 @@ test("TR-02 教材门控数字与 runner 实测一致（20 s 窗口）", () => {
     assert.doesNotMatch(text, /贴地/);
   }
 
-  // 短窗口只改 duration，不能用另一组参数解释约 0.6° 的较小降幅。
+  // 保留原磁开现场作为反例。此处拒绝加计也会跳过该帧磁修正。
+  const magnetic = [pair.a, pair.b].map((config) => {
+    const copy = cloneExperimentConfig(config);
+    for (const id of ["comp", "mahony", "madg", "kalman"] as const) copy.estimators[id].magEnabled = true;
+    const result = runExperimentDetailed(copy);
+    assert.equal(result.termination.reason, "completed");
+    return result.metrics.find(m => m.id === "mahony")!;
+  });
+  assert.ok(magnetic[1].rmse > magnetic[0].rmse && magnetic[1].gateRejects > 0);
+  assert.ok(paragraph.includes(`从 ${magnetic[0].rmse.toFixed(1)}° 升至 ${magnetic[1].rmse.toFixed(1)}°`));
+
+  // 短窗口只改 duration，仍沿用六轴输入。
   const short = [pair.a, pair.b].map((config) => {
     const copy = cloneExperimentConfig(config);
     copy.durationSec = 10;

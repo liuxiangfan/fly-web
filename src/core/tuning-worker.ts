@@ -18,6 +18,7 @@ import {
 import { selectLockedCandidate, evaluateHoldout, sameTuningValues, type TuningPair } from "./tuning-score";
 import type { TuningDone, TuningRecordedInput, TuningRequest, TuningResponse, TuningRunRecord } from "./tuning-protocol";
 import { runRecordedExperiment, type RecordedDataset } from "./tuning-recorded";
+import { tuningCsvFrame } from "./tuning-data-use";
 import { monotonicTimelineMs } from "./replay";
 import { validateTuningReport, type TuningReport, type TuningReportAiRound, type TuningReportAiSearch, type TuningReportRun } from "./tuning-report";
 
@@ -105,6 +106,14 @@ export function installTuningWorker(): void {
       data.imuCalibrated === ref.imuCalibrated && data.parseComplete;
   }
 
+  // 文件 SHA 不同也可能来自同一回放；直接提交给 Worker 时同样按全帧导出精度核对。
+  function sameInput(a: RecordedDataset, b: RecordedDataset): boolean {
+    if (a.frames.length !== b.frames.length) return false;
+    const ta = monotonicTimelineMs(a.frames.map(f => f.tMs)), tb = monotonicTimelineMs(b.frames.map(f => f.tMs));
+    return a.frames.every((f, i) => JSON.stringify(tuningCsvFrame(f, ta[i] - ta[0])) ===
+      JSON.stringify(tuningCsvFrame(b.frames[i], tb[i] - tb[0])));
+  }
+
   function casesOf(job: Job): { search: RunCase[]; holdout: RunCase[]; seedDependent: boolean } {
     const task = job.task;
     if (task.source === "recorded-imu") {
@@ -114,7 +123,9 @@ export function installTuningWorker(): void {
       if (Boolean(task.datasets.holdout) !== Boolean(recorded.holdout)) throw new Error("留出日志与任务声明不一致");
       if (recorded.holdout) {
         if (!refMatches(task.datasets.holdout as TuningDatasetRef, recorded.holdout, "holdout")) throw new Error("留出日志与任务指纹不一致");
-        if (recorded.holdout.sha256 === recorded.search.sha256) throw new Error("选参与留出不能是同一日志");
+        if (recorded.holdout.sha256 === recorded.search.sha256 || sameInput(recorded.search, recorded.holdout)) {
+          throw new Error("选参与留出的 IMU 输入相同，请换一份独立采集的日志");
+        }
       }
       return {
         search: [{ label: "选参日志", seed: -1, dataset: recorded.search }],

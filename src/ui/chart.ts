@@ -5,6 +5,10 @@ export interface ChartSeries {
   dash?: number[];
 }
 
+// 绘制和鼠标取时共用的 CSS 像素边距。
+const padL = 44;
+const padR = 8;
+
 /** 滚动时序折线图（Canvas 2D 手绘，深色主题） */
 export class RollingChart {
   private ctx: CanvasRenderingContext2D;
@@ -56,7 +60,11 @@ export class RollingChart {
     for (let k = 0; k < this.count; k++) {
       const idx = (this.head - this.count + k + this.cap) % this.cap;
       acc += this.times[idx]! * (31 + (k % 7));
-      for (let s = 0; s < this.series.length; s++) acc += this.vals[s * this.cap + idx]! * (0.5 + (k % 5));
+      for (let s = 0; s < this.series.length; s++) {
+        const v = this.vals[s * this.cap + idx]!;
+        // 未启用的 B 组等缺失值按样本和系列位置编码，区别于实测零值。
+        acc += Number.isFinite(v) ? v * (0.5 + (k % 5)) : -(k + 1) * (s + 1);
+      }
     }
     // 固定小数位，避免不同路径的浮点末位差异
     return Math.round(acc * 1e6) / 1e6;
@@ -85,6 +93,15 @@ export class RollingChart {
     this.render();
   }
 
+  /** 放大时间窗不改变环形缓冲或数据；容量仍按默认 30 s 窗口分配。 */
+  setWindowSec(seconds: number): void {
+    const next = Math.min(30, Math.max(1, seconds));
+    if (next === this.windowSec) return;
+    this.windowSec = next;
+    this.revision++;
+    this.render();
+  }
+
   /** 设置共享时间游标（秒）；Charts 之间由主程序同步同一个 t */
   setCursor(t: number | null): void {
     const next = t !== null && Number.isFinite(t) ? t : null;
@@ -98,6 +115,15 @@ export class RollingChart {
   timeRange(): { t0: number; t1: number } {
     const t1 = this.count > 0 ? this.times[(this.head - 1 + this.cap) % this.cap] : 0;
     return { t0: t1 - this.windowSec, t1 };
+  }
+
+  /** 画布内横坐标和画布宽度均用 CSS 像素，左右留白取时间窗端点（秒）。 */
+  timeAtX(x: number, width: number): number {
+    const { t0, t1 } = this.timeRange();
+    const plotW = width - padL - padR;
+    if (plotW <= 0 || x >= width - padR) return t1;
+    if (x <= padL) return t0;
+    return t0 + ((x - padL) / plotW) * this.windowSec;
   }
 
   /** 时间 t 处各系列的最接近样本；无数据返回 null */
@@ -137,13 +163,12 @@ export class RollingChart {
       if (w === 0 || h === 0) return;
       const bw = Math.round(w * this.dpr);
       const bh = Math.round(h * this.dpr);
-      // 重设 canvas.width/height 会清空位图；尺寸没变就不要重复清屏重绘。
-      if (bw === lastW && bh === lastH) return;
-      lastW = bw;
-      lastH = bh;
-      this.canvas.width = bw;
-      this.canvas.height = bh;
-      this.revision++;
+      // 同尺寸展开也要补画折叠期间的变化，但不能重设位图。
+      if (bw !== lastW || bh !== lastH) {
+        this.canvas.width = lastW = bw;
+        this.canvas.height = lastH = bh;
+        this.revision++;
+      }
       this.render();
     };
     new ResizeObserver(sync).observe(this.canvas);
@@ -155,25 +180,25 @@ export class RollingChart {
       this.stats.skips++;
       return;
     }
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (w === 0 || h === 0) {
+      this.stats.skips++;
+      return;
+    }
     this.lastRenderedRevision = this.revision;
     this.stats.draws++;
     const { ctx } = this;
-    const w = this.canvas.clientWidth;
-    const h = this.canvas.clientHeight;
-    if (w === 0 || h === 0) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const padL = 44;
-    const padR = 8;
     const padT = 8;
     const padB = 20;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
     if (plotW <= 10 || plotH <= 10) return;
 
-    const t1 = this.count > 0 ? this.times[(this.head - 1 + this.cap) % this.cap] : 1;
-    const t0 = t1 - this.windowSec;
+    const { t0, t1 } = this.timeRange();
 
     // 可见范围 y 极值
     let ymin = Infinity;
@@ -261,7 +286,10 @@ export class RollingChart {
         const t = this.times[idx];
         if (t < t0) continue;
         const v = this.vals[s * this.cap + idx];
-        if (!Number.isFinite(v)) continue;
+        if (!Number.isFinite(v)) {
+          started = false; // 缺测后另起一段，避免跨过 B 组关闭区间连线。
+          continue;
+        }
         const x = xOf(t);
         const y = yOf(v);
         if (!started) {

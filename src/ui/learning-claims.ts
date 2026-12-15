@@ -58,13 +58,24 @@ const claim = (
 
 export const LEARNING_CLAIMS: readonly LearningClaim[] = [
   // 预测式练习（题面条件 + 实测证据）
-  claim("claim-drift-linear", "l-exercise", "零偏漂移", "run-prediction", "drift-linear-10s"),
-  claim("claim-yaw-unobservable", "l-exercise", "偏航不可观", "run-prediction", "accel-yaw-unobservable"),
+  claim("claim-drift-linear", "l-exercise-1", "零偏漂移", "run-prediction", "drift-linear-10s"),
+  claim("claim-yaw-unobservable", "l-exercise-3", "加速度计能修哪个轴", "run-prediction", "accel-yaw-unobservable"),
+  claim("claim-mahony-ki", "l-exercise-5", "Mahony Ki", "run-prediction", "mahony-ki-bias"),
+  claim("claim-beta-scan", "l-exercise-4", "Madgwick β 扫描", "run-prediction", "madgwick-beta-scan"),
+  claim("claim-gimbal-two-controls", "l-exercise-7", "锁点上的两个滑块", "run-prediction", "gimbal-lock-two-controls"),
+  claim("claim-sensor-delay-omega", "l-exercise-11", "延迟等于多少度", "run-prediction", "sensor-delay-omega-tau"),
+  claim("claim-marg-full", "l-exercise-8", "完整 MARG vs 简化", "run-experiment", "margFull"),
+  claim("claim-gate-hysteresis", "l-exercise-9", "门控滞回", "run-experiment", "gateHysteresis"),
+  claim("exercise-gate-rescue", "l-exercise-2", "门控对照", "run-comparison", "accel-gate", "gate"),
+  claim("exercise-kalman-tuning", "l-exercise-6", "卡尔曼 Q/R", "run-experiment", "kalman-tuning"),
+  claim("exercise-gyro-saturation", "l-exercise-10", "量程饱和", "run-experiment", "gyroSaturation"),
+  claim("exercise-double-cover", "l-exercise-12", "4D 覆盖", "run-experiment", "proj"),
   // 单变量对照（冻结基线后只改一个变量）
   {
     ...claim("claim-gate-rescue", "l-index", "门控对照", "run-comparison", "accel-gate", "gate"),
-    // 默认基线（seed 24301、500 Hz、水平初态、默认噪声/启动 ramp、磁开、恢复关）+ gate，20 s：
-    // A/B rmse=15.243638770525585/12.52735392220622°；拒绝 0/8272；两侧峰值 57.600488471779435°。
+    // gate 六轴基线（seed 24301、500 Hz、水平初态、默认噪声、磁修正关、启动 ramp 开、恢复窗关）。
+    // 20 s 关→开 rmse=22.537126214985904/19.444610497465145°，拒绝 0/8348，两侧峰值 47.47532965620891°。
+    // 同条件 10 s 仅改善 1.0520°。两侧都开启简化磁修正时，20 s 的 RMSE 反而上升。
     expectation: {
       durationSec: 20,
       estimatorId: "mahony",

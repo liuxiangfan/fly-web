@@ -9,7 +9,8 @@
  *  - `archive` 直接内嵌一份完整配置档案：报告的配置与统计口径完全等于档案。
  *  - `events: null` 与 `events: []` 语义不同：null = 本轮未开启诊断事件采集；
  *    [] = 已采集但窗口内没有事件。两者禁止混用。
- *  - `comparison: null` = 本轮未创建对照结果。
+ *  - 历史记录导出时 fromHistory=true，events、comparison 均未保存，不能推断采集/对照状态。
+ *  - 普通报告 comparison: null = 本轮未创建对照结果。
  *  - `build: null` = 无构建信息（导入查看须能显示「无构建信息」）。
  *  - 报告所有数值必须有限：`buildExperimentReport` 拒绝 NaN/Infinity，
  *    `validateExperimentReport` 拒绝任何非有限数值（与对照报告校验同一立场）。
@@ -32,11 +33,14 @@ export interface ReportBuildInfo {
 }
 
 /** 构建时生成的固定中文口径说明。 */
-export const REPORT_NOTES: readonly string[] = [
+const sharedNotes = [
   "报告中的配置为生成时快照，不代表当前页面配置；导入本报告不会应用任何配置。",
-  "档案中的指标为本轮滚动统计，不是完整历史；窗口淘汰前的样本不计入。",
-  "events 为 null 表示本轮未开启诊断事件采集；为 [] 表示已采集但窗口内没有事件，两者不是同一回事。",
+  "本轮统计从重置起按曲线采样累积。CSV 和图表使用滚动窗口，较早的样本可能已淘汰。",
   "本报告只读：只用于查看与对照，不包含设备标识，也不能用来恢复运行现场。",
+];
+export const REPORT_NOTES: readonly string[] = [
+  ...sharedNotes,
+  "events 为 null 表示本轮未开启诊断事件采集；为 [] 表示已采集但窗口内没有事件，两者不是同一回事。",
   "comparison 为 null 表示本轮未创建单变量对照结果。",
 ];
 
@@ -47,6 +51,7 @@ export interface ExperimentReport {
   createdAtIso: string;
   build: ReportBuildInfo | null;
   archive: ExperimentArchive;
+  fromHistory?: true;
   events: LearningEvent[] | null;
   comparison: ComparisonReport | null;
   notes: string[];
@@ -125,8 +130,15 @@ export interface ExperimentReportInput {
   createdAtIso: string;
   build: ReportBuildInfo | null;
   archive: ExperimentArchive;
+  fromHistory?: true;
   events: LearningEvent[] | null;
   comparison: ComparisonReport | null;
+}
+
+function checkHistory({ fromHistory, events, comparison }: Partial<ExperimentReportInput>): void {
+  if (fromHistory !== undefined && (fromHistory !== true || events !== null || comparison !== null)) {
+    throw new Error("实验报告 fromHistory 仅用于未保存事件与对照的历史记录");
+  }
 }
 
 /**
@@ -151,6 +163,7 @@ export function buildExperimentReport(input: ExperimentReportInput): ExperimentR
       throw new Error("实验报告 build.sourceDigest 须为非空字符串");
     }
   }
+  checkHistory(input);
   const archiveParse = parseArchive(input.archive);
   if (!archiveParse.ok) throw new Error(`实验报告内嵌档案不合法：${archiveParse.error}`);
   const comparisonIssue = comparisonProblem(input.comparison);
@@ -171,7 +184,8 @@ export function buildExperimentReport(input: ExperimentReportInput): ExperimentR
     comparison: input.comparison === null
       ? null
       : (cloneFinite(input.comparison, "comparison", new WeakSet<object>()) as ComparisonReport),
-    notes: [...REPORT_NOTES],
+    ...(input.fromHistory ? { fromHistory: true as const } : {}),
+    notes: input.fromHistory ? [...sharedNotes, "历史记录未保存诊断事件与单变量对照，两个 null 均表示状态未知。"] : [...REPORT_NOTES],
   };
 }
 
@@ -206,6 +220,7 @@ export function validateExperimentReport(raw: unknown): ExperimentReport {
       throw new Error("实验报告 build.sourceDigest 须为非空字符串");
     }
   }
+  checkHistory(o);
   const archiveParse = parseArchive(o.archive);
   if (!archiveParse.ok) throw new Error(`实验报告内嵌档案不合法：${archiveParse.error}`);
   const eventsProblemMessage = eventsProblem(o.events);

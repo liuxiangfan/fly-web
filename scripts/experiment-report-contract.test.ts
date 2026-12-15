@@ -149,7 +149,7 @@ test("最小合法报告：build → serialize → JSON.parse → validate 往�
   assert.equal(report.kind, REPORT_KIND);
   assert.equal(report.restore, REPORT_RESTORE);
   assert.ok(report.notes.some((n) => n.includes("快照")));
-  assert.ok(report.notes.some((n) => n.includes("滚动统计")));
+  assert.ok(report.notes.some((n) => n.includes("按曲线采样累积") && n.includes("滚动窗口")));
   const restored = validateExperimentReport(roundTrip(report));
   assert.deepEqual(restored, report);
 });
@@ -163,6 +163,16 @@ test("events=null 与 events=[] 往返后语义不丢", () => {
   assert.equal(restoredEmpty.events!.length, 0);
   const withEvent = roundTrip(buildExperimentReport(makeInput({ events: [makeEvent()] })));
   assert.deepEqual(validateExperimentReport(withEvent).events, [makeEvent()]);
+});
+
+test("历史报告保留未保存标记，拒绝与事件或对照内容矛盾的标记", () => {
+  const report = roundTrip(buildExperimentReport(makeInput({ fromHistory: true })));
+  assert.equal(validateExperimentReport(report).fromHistory, true);
+  assert.match(report.notes.join(""), /未保存.*事件.*对照/);
+  assert.doesNotMatch(report.notes.join(""), /未开启|未创建/);
+  assert.throws(() => buildExperimentReport(makeInput({ fromHistory: true, events: [] })), /fromHistory/);
+  assert.throws(() => validateExperimentReport({ ...report, comparison: makeComparison() }), /fromHistory/);
+  assert.throws(() => validateExperimentReport({ ...report, fromHistory: "true" }), /fromHistory/);
 });
 
 test("comparison=null 合法；真实对照报告内嵌也合法", () => {

@@ -1,6 +1,7 @@
 import {
   IMU_EXPORT_COLUMNS,
   serializeAttitudeCsv,
+  rawReferenceColumns,
   serializeRawImuCsv,
   type LogRow,
   type RawRow,
@@ -10,7 +11,9 @@ import type { ImuParams, ImuSample } from "../core/imu";
 
 export interface ExportDialogDeps {
   logRows(): readonly LogRow[];
-  rawRecord(): { rows: readonly RawRow[]; sourceCalibrated: boolean };
+  rawRecord(): { rows: readonly RawRow[]; sourceCalibrated: boolean; dropped: number; saved: boolean; reference: ReferenceKind };
+  pendingRaw(): { rows: readonly RawRow[]; sourceCalibrated: boolean; dropped: number; reference: ReferenceKind }[];
+  logDropped(): number;
   state(): { simTime: number; real: boolean; lastImu: ImuSample | null };
   estimatorIds(): readonly string[];
   comp(): { alpha: number };
@@ -23,9 +26,7 @@ export interface ExportDialogDeps {
   scenarioSelect(): HTMLSelectElement;
   experimentConfig(): { seed: number };
   dataSourceLabel(): string;
-  hasGroundTruth(): boolean;
   currentReferenceKind(): ReferenceKind;
-  logRowCap(): number;
   toast(text: string, color?: string): void;
   downloadExport(contents: string, type: string, name: string, extension: string): void;
 }
@@ -42,26 +43,92 @@ function $<T extends HTMLElement = HTMLElement>(id: string): T {
   return el as T;
 }
 
+function segment(rows: readonly { t: number }[], dropped: number): string {
+  const range = rows.length ? `，${rows[0].t.toFixed(3)}–${rows[rows.length - 1].t.toFixed(3)} s` : "";
+  return `采集 ${rows.length + dropped}，保留 ${rows.length}，丢弃 ${dropped}${range}`;
+}
+
+// 换段会换数组，滚动裁剪后保留数可能相同。只记下载时的窗口，不额外持有整段数据。
+const rawDownloads = new WeakMap<readonly RawRow[], { count: number; dropped: number }>();
+
+function offerRawConfirmation(meta: HTMLElement, dlg: HTMLDialogElement): void {
+  const record = deps.rawRecord();
+  const snapshot = rawDownloads.get(record.rows);
+  if (!snapshot || record.saved) return;
+  const group = document.createElement("span");
+  group.className = "dlg-opts";
+  meta.append(group);
+  const matches = (current: typeof record) => rawDownloads.get(current.rows) === snapshot &&
+    current.rows.length === snapshot.count && current.dropped === snapshot.dropped;
+  const changed = "下载后全帧记录已变化。请暂停采集，重新导出全帧源 IMU。";
+  if (!matches(record)) {
+    group.textContent = changed;
+    return;
+  }
+  const check = document.createElement("input");
+  check.type = "checkbox";
+  check.id = "export-raw-check";
+  const label = document.createElement("label");
+  label.className = "dlg-extra";
+  label.append(check, `我已核对当前段的全帧 CSV（${segment(record.rows, record.dropped)}）`);
+  const save = document.createElement("button");
+  save.type = "button";
+  save.id = "export-raw-saved";
+  save.className = "btn";
+  save.textContent = "确认当前段已保存";
+  save.disabled = true;
+  check.onchange = () => { save.disabled = !check.checked; };
+  save.onclick = () => {
+    if (!check.checked) return;
+    // 弹窗打开期间仍可采集。确认只对下载时的同一段、同一窗口生效。
+    const current = deps.rawRecord();
+    if (!matches(current)) {
+      group.textContent = changed;
+      return;
+    }
+    current.saved = true;
+    rawDownloads.delete(current.rows);
+    dlg.close();
+    deps.toast(`已确认当前段 ${snapshot.count} 帧全帧源 IMU 已保存`);
+  };
+  group.append(label, save);
+}
+
 function openExportDialog(): void {
   const dlg = document.getElementById("export-dialog") as HTMLDialogElement | null;
   if (!dlg) return;
   const logRows = deps.logRows();
   const rawRecord = deps.rawRecord();
-  if (logRows.length === 0 && rawRecord.rows.length === 0) {
+  const pending = deps.pendingRaw();
+  const list = document.getElementById("export-pending");
+  if (list) {
+    list.replaceChildren();
+    for (const record of pending) {
+      const button = document.createElement("button");
+      button.className = "btn";
+      button.textContent = `导出前一轮全帧 · ${segment(record.rows, record.dropped)}`;
+      button.onclick = () => {
+        const csv = serializeRawImuCsv(record.rows, [`# imu=${record.sourceCalibrated ? "calibrated" : "raw"}`, `# dropped=${record.dropped}`], record.reference);
+        deps.downloadExport(csv, "text/csv;charset=utf-8", "previous-imu", "csv");
+        button.textContent = "确认已保存，移除该段缓存";
+        button.onclick = () => { pending.splice(pending.indexOf(record), 1); button.remove(); };
+      };
+      list.append(button);
+    }
+  }
+  if (!pending.length && logRows.length === 0 && rawRecord.rows.length === 0) {
     deps.toast("还没有记录到数据——等一两秒再导出", "#fbbf24");
     return;
   }
   const meta = document.getElementById("export-meta");
   if (meta) {
-    const state = deps.state();
-    const span = logRows.length > 1 ? state.simTime - logRows[0].t : 0;
-    // 记录是滚动窗口（有上限）：长时间运行后最早的行会被丢弃，这一点必须说出来，
-    // 否则用户会以为「导出的行数」= 实际运行时长
-    const capped = logRows.length >= deps.logRowCap() ? `（滚动窗口上限 ${deps.logRowCap()} 行，更早的已丢弃）` : "";
-    const scenarioSelect = deps.scenarioSelect();
+    const ref = deps.currentReferenceKind();
+    const baseline = ref === "groundTruth" ? `模拟真值，剧本 ${deps.scenarioSelect().selectedOptions[0]?.textContent ?? "—"}`
+      : ref === "external" ? "外部参考" : "Mahony";
     meta.textContent =
-      `已记录 ${logRows.length} 行（25 Hz，约 ${span.toFixed(1)} s）${capped} · ` +
-      `数据源：${deps.dataSourceLabel()}${deps.hasGroundTruth() ? `（基准 = 真值，剧本 ${scenarioSelect.selectedOptions[0]?.textContent ?? "—"}）` : `（基准 = ${deps.currentReferenceKind() === "external" ? "外部参考" : "Mahony"}）`}`;
+      `曲线（25 Hz）${segment(logRows, deps.logDropped())} · ` +
+      `数据源：${deps.dataSourceLabel()}（基准 = ${baseline}）`;
+    offerRawConfirmation(meta, dlg);
   }
   // 单选组必须**恰好**选中一个：旧写法 `(value === "quat") === exportIncludeQuat`
   // 在 exportIncludeQuat=false 时会把 "angles" 与 "raw" 同时选中（浏览器取最后一个 → 默认档变成全帧导出）。
@@ -74,30 +141,32 @@ function openExportDialog(): void {
   dlg.showModal();
 }
 
+/** 已校准日志的源快照禁止二次校准。一份表头无法表示混合的源读数。 */
+function imuSemantics(rows: readonly LogRow[], consumed: boolean): "raw" | "calibrated" | null {
+  if (consumed) return "calibrated";
+  const calibrated = rows[0]?.sourceCalibrated;
+  if (rows.some(row => row.sourceCalibrated !== calibrated)) return null;
+  return calibrated ? "calibrated" : "raw";
+}
+
 function exportCsv(quatOn: boolean, imuOn: boolean, imuCalibratedCols = false): void {
-  /**
-   * 源列语义必须**逐行**判定（ROUND11 P1）：校准日志回放录下的源读数已经是校准后的，
-   * 旧实现无条件写 `# imu=raw`，于是这份文件再导入时会被二次校准（实测磁值 25 → 20）。
-   * 一份 CSV 的表头只能描述一种语义：混语义时明确拒绝，而不是挑一个标签骗下游。
-   */
   const logRows = deps.logRows();
-  const anyCalSrc = logRows.some((r) => r.sourceCalibrated);
-  const anyRawSrc = logRows.some((r) => !r.sourceCalibrated);
-  if (imuOn && !imuCalibratedCols && anyCalSrc && anyRawSrc) {
+  const semantics = imuSemantics(logRows, imuCalibratedCols);
+  if (imuOn && !semantics) {
     deps.toast("这批记录混了「原始」与「已校准」两种源读数——表头只能标一种语义，请分段导出", "#f85149");
     return;
   }
-  const srcSemantics: "raw" | "calibrated" = anyCalSrc && !anyRawSrc ? "calibrated" : "raw";
   const refKind = deps.currentReferenceKind();
+  const reference = refKind === "groundTruth" ? "ground truth (simulation)"
+    : refKind === "external" ? "external reference" : "Mahony (algorithm comparison only)";
   const state = deps.state();
-  const scenarioSelect = deps.scenarioSelect();
   const comp = deps.comp();
   const mahony = deps.mahony();
   const madg = deps.madg();
   const kalman = deps.kalman();
   const meta = [
     `# quaternion-attitude-demo export`,
-    `# mode=${state.real ? "real-serial" : "simulation"} scenario=${state.real ? "serial" : scenarioSelect.value}`,
+    state.real ? `# mode=external source=${deps.dataSourceLabel()}` : `# mode=simulation scenario=${deps.scenarioSelect().value}`,
     `# algorithm_params=${JSON.stringify({
       compAlpha: comp.alpha,
       mahonyKp: mahony.kp,
@@ -120,19 +189,15 @@ function exportCsv(quatOn: boolean, imuOn: boolean, imuCalibratedCols = false): 
     ...(state.lastImu?.times
       ? [`# sensor_lag_ms=gyro:${((state.simTime - state.lastImu.times.gyro) * 1000).toFixed(2)},accel:${((state.simTime - state.lastImu.times.accel) * 1000).toFixed(2)},mag:${((state.simTime - state.lastImu.times.mag) * 1000).toFixed(2)}`]
       : []),
-    // IMU 列语义：回放侧据此决定是否再次应用校准，避免「校准后导出 → 回放」被二次校准
-    // 源列不能恒写 raw——校准来源的源读数本来就是校准后的（ROUND11）
-    ...(imuOn ? [`# imu=${imuCalibratedCols ? "calibrated" : srcSemantics}`] : []),
-    ...(imuOn
-      ? [
-          "# imu_note=记录时刻快照，不随后续改标定变化",
-        ]
-      : []),
-    `# note: reference = ${state.real ? "Mahony (real mode has no ground truth)" : "ground truth (simulation)"}`,
+    ...(imuOn ? [
+      `# imu=${semantics}`,
+      `# imu_note=${imuCalibratedCols ? "消费" : "源"}快照，不随后续改标定变化`,
+    ] : []),
+    `# note: reference = ${reference}`,
   ];
   const csv = serializeAttitudeCsv(logRows, deps.estimatorIds(), refKind, quatOn, imuOn, imuCalibratedCols, meta);
   deps.downloadExport(csv, "text/csv;charset=utf-8", "log", "csv");
-  deps.toast(`已导出 ${logRows.length} 行 CSV${imuOn ? `（IMU 列=${imuCalibratedCols ? "消费" : srcSemantics}）` : ""}`);
+  deps.toast(`已导出 ${logRows.length} 行 CSV${imuOn ? `（IMU 列=${imuCalibratedCols ? "消费" : semantics}）` : ""}`);
 }
 
 /**
@@ -156,15 +221,19 @@ function exportRawCsv(): void {
   const meta = [
     "# quaternion-attitude-demo raw IMU export",
     `# source=${deps.dataSourceLabel()} scenario=${state.real ? "external" : deps.scenarioSelect().value} seed=${deps.experimentConfig().seed}`,
+    `# dropped=${rawRecord.dropped}`,
     `# rows=${rawRecord.rows.length} duration_s=${(rawRecord.rows[rawRecord.rows.length - 1].t - rawRecord.rows[0].t).toFixed(3)}`,
     // 语义标注：raw = 校准链之前的读数（回放时按需补校准）；calibrated = 已经是校准后读数（回放不得再校准）
     `# imu=${calibrated ? "calibrated" : "raw"}`,
     "# note: 列名与「导入 IMU 日志回放」的识别规则一致，导出后可直接回放",
   ];
-  deps.downloadExport(serializeRawImuCsv(rawRecord.rows, meta), "text/csv;charset=utf-8", "raw-imu", "csv");
-  deps.toast(
-    `已导出 ${rawRecord.rows.length} 帧全帧源 IMU（可直接回放，标注 # imu=${calibrated ? "calibrated" : "raw"}）`,
-  );
+  const { rows, dropped } = rawRecord;
+  const snapshot = { count: rows.length, dropped };
+  deps.downloadExport(serializeRawImuCsv(rows, meta, rawRecord.reference), "text/csv;charset=utf-8", "raw-imu", "csv");
+  // 浏览器不会通知页面用户是否取消下载。已有确认的同一段重复下载也不撤销原确认。
+  if (!rawRecord.saved) rawDownloads.set(rows, snapshot);
+  deps.toast(`已请求下载 ${snapshot.count} 帧全帧源 IMU` +
+    (rawRecord.saved ? "" : "。请核对文件后重开「导出 CSV」确认保存。"));
 }
 
 /** 导出弹窗的实时列数：让「多 24 列 / 多 9 列」这种代价在选择前就可见 */
@@ -174,7 +243,8 @@ function updateExportCount(): void {
   const picked = document.querySelector<HTMLInputElement>('input[name="export-scope"]:checked')?.value;
   if (picked === "raw") {
     const rawRecord = deps.rawRecord();
-    el.textContent = `将导出 ${1 + IMU_EXPORT_COLUMNS.length} 列全帧源 IMU（当前已记录 ${rawRecord.rows.length} 帧，标注 # imu=${rawRecord.sourceCalibrated ? "calibrated" : "raw"}，可直接回放）`;
+    const ref = rawReferenceColumns(rawRecord.rows, rawRecord.reference);
+    el.textContent = `将导出 ${1 + IMU_EXPORT_COLUMNS.length + ref.length} 列全帧源 IMU${ref.length ? "（含参考四元数）" : ""}，${segment(rawRecord.rows, rawRecord.dropped)}，标注 # imu=${rawRecord.sourceCalibrated ? "calibrated" : "raw"}，可直接回放`;
     return;
   }
   const quat = picked === "quat";
@@ -182,7 +252,10 @@ function updateExportCount(): void {
   const calBox = $<HTMLInputElement>("export-imu-calibrated");
   if (calBox) calBox.disabled = !imu || picked === "raw";
   const cols = 24 + (quat ? 24 : 0) + (imu ? IMU_EXPORT_COLUMNS.length : 0);
-  const imuKind = imu ? (calBox?.checked ? "（含校准后 IMU 列，标注 # imu=calibrated）" : "（含原始 IMU，可再导入回放）") : "";
+  const semantics = imu && imuSemantics(deps.logRows(), calBox.checked);
+  const imuKind = !imu ? "" : semantics
+    ? `（${calBox.checked ? "消费" : "源"} IMU，标注 # imu=${semantics}）`
+    : "（源 IMU 混有原始与已校准读数，请分段导出）";
   el.textContent = `将导出 ${cols} 列${imuKind}`;
 }
 

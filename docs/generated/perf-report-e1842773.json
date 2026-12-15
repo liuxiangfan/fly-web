@@ -1,0 +1,4075 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-15T08:05:44.788Z",
+  "startedAt": "2026-12-15T08:05:24.876Z",
+  "finishedAt": "2026-12-15T08:05:44.788Z",
+  "url": "http://127.0.0.1:4173/",
+  "commit": "2c8a30ff8bcb8ae68bceb78a65f92d1223066a0b",
+  "sourceDigest": "e184277306f4c852fae6345ef359a8c8",
+  "worktree": "dirty",
+  "buildId": "e184277306f4-13923d445cacaf95",
+  "distHash": "13923d445cacaf95",
+  "browserVersion": "Chrome/159.0.8154.59",
+  "viewport": {
+    "width": 1440,
+    "height": 900,
+    "deviceScaleFactor": 1
+  },
+  "headless": true,
+  "note": "headless + swiftshader 软件渲染；200 ms为固定绝对目标，timer基线仅诊断。timer不是输入，runner停止不是await返回，不从观测推断根因。",
+  "timings": {
+    "interactiveMs": 3520,
+    "domContentLoadedMs": 1826.199999988079,
+    "wallFrameWindowSec": 5.00540000000596
+  },
+  "frames": {
+    "fpsWall": 28.968713789073266,
+    "count": 145,
+    "frameMsP50": 33.30000000000018,
+    "frameMsP95": 66.60000000000036,
+    "frameMsMax": 66.69999999999982
+  },
+  "longTasks": {
+    "supported": true,
+    "count": 5,
+    "maxMs": 1313
+  },
+  "inputLatency": {
+    "samples": [
+      3.601806640625,
+      3.763916015625,
+      1.89208984375,
+      2.127197265625,
+      1.862060546875,
+      2.09423828125,
+      5.146728515625,
+      1.814453125,
+      2.82958984375,
+      2.20654296875,
+      3.564453125,
+      2.62255859375,
+      2.08935546875,
+      2.93798828125,
+      1.62548828125,
+      1.99169921875,
+      1.919677734375,
+      1.7333984375,
+      1.6943359375,
+      2.2607421875,
+      3.853515625,
+      2.220703125,
+      2.131591796875,
+      2.374755859375,
+      1.662353515625,
+      2.3974609375,
+      3.449951171875,
+      4.657470703125,
+      1.72705078125,
+      1.480712890625,
+      1.626708984375,
+      1.5712890625,
+      3.0126953125,
+      3.202880859375,
+      1.5712890625,
+      1.706298828125,
+      1.726806640625,
+      4.420166015625,
+      7.18359375,
+      1.592041015625
+    ],
+    "count": 40,
+    "p50": 2.127197265625,
+    "p95": 4.657470703125,
+    "max": 7.18359375,
+    "percentileMethod": "nearest rank",
+    "kind": "real mouse: Node input dispatch to page capture handler",
+    "allTrusted": true,
+    "postHandlerNote": "postHandlerAt is a timer observation, not runner stop or event arrival"
+  },
+  "batch": {
+    "workerMs": 5672.264404296875,
+    "rows": 5,
+    "workerMode": "worker",
+    "workerCompleted": true,
+    "mainCancelLatencyMs": 16.19999998807907,
+    "mainCancelDefinition": "request to runner stop, not post-await",
+    "partialSeeds": 1,
+    "peakHeapMb": 17.094486236572266,
+    "heapFinalMb": 14.624926567077637
+  },
+  "consoleErrors": [],
+  "diagnostics": {
+    "targetMs": 200,
+    "minimumSamples": 40,
+    "waitFailures": [],
+    "checks": [
+      {
+        "name": "console",
+        "pass": true,
+        "reason": "0 个控制台错误"
+      },
+      {
+        "name": "wall frames",
+        "pass": true,
+        "reason": "墙钟 29.0 fps"
+      },
+      {
+        "name": "real input",
+        "pass": true,
+        "reason": "真实输入 40 样本，p95=4.657470703125 ms，固定目标200"
+      },
+      {
+        "name": "batch timer",
+        "pass": true,
+        "reason": "基线仅诊断，运行 40 样本，p95=16.600000023841858 ms，固定目标200"
+      },
+      {
+        "name": "main cancellation",
+        "pass": true,
+        "reason": "request→runner 16.19999998807907 ms，input→runner 18 ms，post-await单记；取消前「批量评测准备中：30 个种子 × 30 s…」"
+      },
+      {
+        "name": "telemetry",
+        "pass": true,
+        "reason": "必须保留主线程 slice 与 api.performance 分项测量，不把缺失当0"
+      },
+      {
+        "name": "worker complete",
+        "pass": true,
+        "reason": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）；模式 worker、表格 5 行"
+      },
+      {
+        "name": "bounded waits",
+        "pass": true,
+        "reason": "[]"
+      }
+    ],
+    "frameWindow": {
+      "at": 9514.699999988079,
+      "timeOrigin": 1797321926220.1,
+      "state": {
+        "running": false,
+        "activeJob": 0,
+        "cancels": 0,
+        "button": "运行批量评测",
+        "generation": 0,
+        "mode": null,
+        "cancelLatencyMs": null,
+        "partialSeeds": 0,
+        "workerDisabled": false,
+        "slices": {
+          "count": 0,
+          "maxComputeMs": 0
+        },
+        "cancelTiming": {
+          "requestedAt": null,
+          "runnerStoppedAt": null,
+          "postAwaitAt": null
+        }
+      },
+      "status": "",
+      "frameTiming": {
+        "count": 145,
+        "max": {
+          "simulation": 10.200000017881393,
+          "scene": 15.099999994039536,
+          "ui": 7.300000011920929,
+          "metrics": 2.699999988079071,
+          "frame": 19.799999982118607
+        }
+      },
+      "visibilityState": "visible",
+      "hasFocus": true,
+      "activeElement": {
+        "id": "",
+        "tag": "BODY"
+      },
+      "longTaskSupported": true,
+      "longTaskReason": null,
+      "longTasks": [
+        {
+          "start": 104.09999999403954,
+          "duration": 320
+        },
+        {
+          "start": 526.5,
+          "duration": 1313
+        },
+        {
+          "start": 1845.3999999761581,
+          "duration": 447
+        },
+        {
+          "start": 2337.399999976158,
+          "duration": 59
+        },
+        {
+          "start": 3571.5,
+          "duration": 168
+        }
+      ],
+      "frames": [
+        {
+          "at": 4530,
+          "ms": 50
+        },
+        {
+          "at": 4563.4,
+          "ms": 33.399999999999636
+        },
+        {
+          "at": 4613.3,
+          "ms": 49.900000000000546
+        },
+        {
+          "at": 4680,
+          "ms": 66.69999999999982
+        },
+        {
+          "at": 4713.3,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 4746.6,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 4813.3,
+          "ms": 66.69999999999982
+        },
+        {
+          "at": 4846.6,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 4879.9,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 4929.9,
+          "ms": 50
+        },
+        {
+          "at": 4979.9,
+          "ms": 50
+        },
+        {
+          "at": 5013.2,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 5063.2,
+          "ms": 50
+        },
+        {
+          "at": 5096.5,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 5129.8,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 5196.5,
+          "ms": 66.69999999999982
+        },
+        {
+          "at": 5229.8,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 5263.1,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 5313.1,
+          "ms": 50
+        },
+        {
+          "at": 5346.5,
+          "ms": 33.399999999999636
+        },
+        {
+          "at": 5379.7,
+          "ms": 33.19999999999982
+        },
+        {
+          "at": 5429.7,
+          "ms": 50
+        },
+        {
+          "at": 5479.7,
+          "ms": 50
+        },
+        {
+          "at": 5513,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 5579.7,
+          "ms": 66.69999999999982
+        },
+        {
+          "at": 5613,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 5646.3,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 5713,
+          "ms": 66.69999999999982
+        },
+        {
+          "at": 5746.3,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 5779.6,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 5846.2,
+          "ms": 66.59999999999945
+        },
+        {
+          "at": 5879.6,
+          "ms": 33.400000000000546
+        },
+        {
+          "at": 5912.9,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 5962.9,
+          "ms": 50
+        },
+        {
+          "at": 5996.2,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 6029.6,
+          "ms": 33.400000000000546
+        },
+        {
+          "at": 6096.1,
+          "ms": 66.5
+        },
+        {
+          "at": 6129.5,
+          "ms": 33.399999999999636
+        },
+        {
+          "at": 6162.8,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 6229.5,
+          "ms": 66.69999999999982
+        },
+        {
+          "at": 6262.9,
+          "ms": 33.399999999999636
+        },
+        {
+          "at": 6296.2,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 6362.7,
+          "ms": 66.5
+        },
+        {
+          "at": 6396.1,
+          "ms": 33.400000000000546
+        },
+        {
+          "at": 6429.5,
+          "ms": 33.399999999999636
+        },
+        {
+          "at": 6496.1,
+          "ms": 66.60000000000036
+        },
+        {
+          "at": 6529.4,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 6562.7,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 6629.3,
+          "ms": 66.60000000000036
+        },
+        {
+          "at": 6662.7,
+          "ms": 33.399999999999636
+        },
+        {
+          "at": 6712.7,
+          "ms": 50
+        },
+        {
+          "at": 6779.3,
+          "ms": 66.60000000000036
+        },
+        {
+          "at": 6812.6,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 6846,
+          "ms": 33.399999999999636
+        },
+        {
+          "at": 6912.6,
+          "ms": 66.60000000000036
+        },
+        {
+          "at": 6962.6,
+          "ms": 50
+        },
+        {
+          "at": 6979.2,
+          "ms": 16.599999999999454
+        },
+        {
+          "at": 7012.6,
+          "ms": 33.400000000000546
+        },
+        {
+          "at": 7045.9,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 7062.5,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 7095.8,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 7129.2,
+          "ms": 33.399999999999636
+        },
+        {
+          "at": 7145.9,
+          "ms": 16.699999999999818
+        },
+        {
+          "at": 7162.5,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 7212.5,
+          "ms": 50
+        },
+        {
+          "at": 7229.2,
+          "ms": 16.699999999999818
+        },
+        {
+          "at": 7262.5,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 7279.2,
+          "ms": 16.699999999999818
+        },
+        {
+          "at": 7312.5,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 7345.8,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 7362.4,
+          "ms": 16.599999999999454
+        },
+        {
+          "at": 7395.8,
+          "ms": 33.400000000000546
+        },
+        {
+          "at": 7429.1,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 7462.4,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 7479.1,
+          "ms": 16.700000000000728
+        },
+        {
+          "at": 7495.8,
+          "ms": 16.699999999999818
+        },
+        {
+          "at": 7545.7,
+          "ms": 49.899999999999636
+        },
+        {
+          "at": 7595.7,
+          "ms": 50
+        },
+        {
+          "at": 7612.4,
+          "ms": 16.699999999999818
+        },
+        {
+          "at": 7645.7,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 7679,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 7695.7,
+          "ms": 16.699999999999818
+        },
+        {
+          "at": 7729,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 7745.7,
+          "ms": 16.699999999999818
+        },
+        {
+          "at": 7779,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 7812.3,
+          "ms": 33.30000000000018
+        },
+        {
+          "at": 7829,
+          "ms": 16.699999999999818
+        },
+        {
+          "at": 7845.6,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 7895.6,
+          "ms": 50
+        },
+        {
+          "at": 7912.3,
+          "ms": 16.699999999999818
+        },
+        {
+          "at": 7945.5,
+          "ms": 33.19999999999982
+        },
+        {
+          "at": 7962.3,
+          "ms": 16.800000000000182
+        },
+        {
+          "at": 8012.3,
+          "ms": 50
+        },
+        {
+          "at": 8028.9,
+          "ms": 16.599999999999454
+        },
+        {
+          "at": 8062.3,
+          "ms": 33.400000000000546
+        },
+        {
+          "at": 8078.9,
+          "ms": 16.599999999999454
+        },
+        {
+          "at": 8128.9,
+          "ms": 50
+        },
+        {
+          "at": 8145.5,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 8178.9,
+          "ms": 33.399999999999636
+        },
+        {
+          "at": 8195.5,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 8245.5,
+          "ms": 50
+        },
+        {
+          "at": 8262.2,
+          "ms": 16.700000000000728
+        },
+        {
+          "at": 8295.5,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 8312.2,
+          "ms": 16.700000000000728
+        },
+        {
+          "at": 8362.1,
+          "ms": 49.899999999999636
+        },
+        {
+          "at": 8378.8,
+          "ms": 16.69999999999891
+        },
+        {
+          "at": 8412.2,
+          "ms": 33.400000000001455
+        },
+        {
+          "at": 8428.8,
+          "ms": 16.599999999998545
+        },
+        {
+          "at": 8478.8,
+          "ms": 50
+        },
+        {
+          "at": 8495.5,
+          "ms": 16.700000000000728
+        },
+        {
+          "at": 8528.8,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 8545.5,
+          "ms": 16.700000000000728
+        },
+        {
+          "at": 8595.4,
+          "ms": 49.899999999999636
+        },
+        {
+          "at": 8612.1,
+          "ms": 16.700000000000728
+        },
+        {
+          "at": 8628.7,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 8662.1,
+          "ms": 33.399999999999636
+        },
+        {
+          "at": 8712.1,
+          "ms": 50
+        },
+        {
+          "at": 8728.7,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 8745.4,
+          "ms": 16.69999999999891
+        },
+        {
+          "at": 8778.7,
+          "ms": 33.30000000000109
+        },
+        {
+          "at": 8812,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 8845.3,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 8862,
+          "ms": 16.700000000000728
+        },
+        {
+          "at": 8878.6,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 8928.7,
+          "ms": 50.100000000000364
+        },
+        {
+          "at": 8945.3,
+          "ms": 16.599999999998545
+        },
+        {
+          "at": 8962,
+          "ms": 16.700000000000728
+        },
+        {
+          "at": 8995.3,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 9045.3,
+          "ms": 50
+        },
+        {
+          "at": 9061.9,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 9078.6,
+          "ms": 16.700000000000728
+        },
+        {
+          "at": 9111.9,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 9145.2,
+          "ms": 33.30000000000109
+        },
+        {
+          "at": 9178.5,
+          "ms": 33.29999999999927
+        },
+        {
+          "at": 9195.2,
+          "ms": 16.700000000000728
+        },
+        {
+          "at": 9211.9,
+          "ms": 16.69999999999891
+        },
+        {
+          "at": 9261.9,
+          "ms": 50
+        },
+        {
+          "at": 9278.5,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 9311.9,
+          "ms": 33.399999999999636
+        },
+        {
+          "at": 9328.5,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 9378.5,
+          "ms": 50
+        },
+        {
+          "at": 9395.1,
+          "ms": 16.600000000000364
+        },
+        {
+          "at": 9411.9,
+          "ms": 16.799999999999272
+        },
+        {
+          "at": 9445.2,
+          "ms": 33.30000000000109
+        },
+        {
+          "at": 9478.4,
+          "ms": 33.19999999999891
+        }
+      ]
+    },
+    "realInputs": [
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321935792.4983,
+          "returnedEpochMs": 1797321935797.7307,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 9576,
+          "eventTimeStamp": 9574.799999982119,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 3.601806640625,
+        "eventToHandlerMs": 1.2000000178813934,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321935840.736,
+          "returnedEpochMs": 1797321935844.553,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 9624.399999976158,
+          "eventTimeStamp": 9623.899999976158,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 3.763916015625,
+        "eventToHandlerMs": 0.5,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321935878.608,
+          "returnedEpochMs": 1797321935880.2231,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 9660.399999976158,
+          "eventTimeStamp": 9660,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.89208984375,
+        "eventToHandlerMs": 0.3999999761581421,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321935903.073,
+          "returnedEpochMs": 1797321935904.8975,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 9685.09999999404,
+          "eventTimeStamp": 9684.59999999404,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.127197265625,
+        "eventToHandlerMs": 0.5,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321935952.638,
+          "returnedEpochMs": 1797321935954.2034,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 9734.399999976158,
+          "eventTimeStamp": 9733.899999976158,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.862060546875,
+        "eventToHandlerMs": 0.5,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321935974.9058,
+          "returnedEpochMs": 1797321935976.7512,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 9756.899999976158,
+          "eventTimeStamp": 9756.199999988079,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.09423828125,
+        "eventToHandlerMs": 0.699999988079071,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321935998.6533,
+          "returnedEpochMs": 1797321936003.6528,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 9783.699999988079,
+          "eventTimeStamp": 9783.09999999404,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 5.146728515625,
+        "eventToHandlerMs": 0.5999999940395355,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936074.4856,
+          "returnedEpochMs": 1797321936076.5024,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 9856.199999988079,
+          "eventTimeStamp": 9855.799999982119,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": 9867.09999999404
+        },
+        "nodeInputToHandlerMs": 1.814453125,
+        "eventToHandlerMs": 0.4000000059604645,
+        "handlerToPostHandlerMs": 10.900000005960464
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936203.3706,
+          "returnedEpochMs": 1797321936209.5537,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 9986.09999999404,
+          "eventTimeStamp": 9985.199999988079,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.82958984375,
+        "eventToHandlerMs": 0.9000000059604645,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936253.9937,
+          "returnedEpochMs": 1797321936258.5754,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10036.09999999404,
+          "eventTimeStamp": 10035.399999976158,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.20654296875,
+        "eventToHandlerMs": 0.7000000178813934,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936329.5356,
+          "returnedEpochMs": 1797321936333.1887,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10113,
+          "eventTimeStamp": 10112.299999982119,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 3.564453125,
+        "eventToHandlerMs": 0.7000000178813934,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936382.1775,
+          "returnedEpochMs": 1797321936387.0366,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10164.699999988079,
+          "eventTimeStamp": 10164,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.62255859375,
+        "eventToHandlerMs": 0.699999988079071,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936461.1108,
+          "returnedEpochMs": 1797321936463.1729,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10243.09999999404,
+          "eventTimeStamp": 10242.59999999404,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.08935546875,
+        "eventToHandlerMs": 0.5,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936497.2622,
+          "returnedEpochMs": 1797321936500.0977,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10280.09999999404,
+          "eventTimeStamp": 10279.59999999404,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.93798828125,
+        "eventToHandlerMs": 0.5,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936521.4746,
+          "returnedEpochMs": 1797321936522.6982,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10303,
+          "eventTimeStamp": 10302.699999988079,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.62548828125,
+        "eventToHandlerMs": 0.30000001192092896,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936576.3083,
+          "returnedEpochMs": 1797321936579.0332,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10358.199999988079,
+          "eventTimeStamp": 10357.799999982119,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.99169921875,
+        "eventToHandlerMs": 0.4000000059604645,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936621.4805,
+          "returnedEpochMs": 1797321936623.93,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10403.299999982119,
+          "eventTimeStamp": 10402.59999999404,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.919677734375,
+        "eventToHandlerMs": 0.699999988079071,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936638.3667,
+          "returnedEpochMs": 1797321936639.7083,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10420,
+          "eventTimeStamp": 10419.59999999404,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.7333984375,
+        "eventToHandlerMs": 0.4000000059604645,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936691.8057,
+          "returnedEpochMs": 1797321936693.2068,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10473.399999976158,
+          "eventTimeStamp": 10473,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.6943359375,
+        "eventToHandlerMs": 0.3999999761581421,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936740.9395,
+          "returnedEpochMs": 1797321936744.7751,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10523.09999999404,
+          "eventTimeStamp": 10522.399999976158,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.2607421875,
+        "eventToHandlerMs": 0.7000000178813934,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936813.4465,
+          "returnedEpochMs": 1797321936820.029,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10597.199999988079,
+          "eventTimeStamp": 10594.799999982119,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 3.853515625,
+        "eventToHandlerMs": 2.4000000059604645,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936885.8794,
+          "returnedEpochMs": 1797321936888.75,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10668,
+          "eventTimeStamp": 10667.399999976158,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.220703125,
+        "eventToHandlerMs": 0.6000000238418579,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936939.4685,
+          "returnedEpochMs": 1797321936941.5098,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10721.5,
+          "eventTimeStamp": 10721.09999999404,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.131591796875,
+        "eventToHandlerMs": 0.4000000059604645,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936956.3254,
+          "returnedEpochMs": 1797321936959.5903,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10738.59999999404,
+          "eventTimeStamp": 10738,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.374755859375,
+        "eventToHandlerMs": 0.5999999940395355,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321936978.4377,
+          "returnedEpochMs": 1797321936979.7083,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10760,
+          "eventTimeStamp": 10759.59999999404,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.662353515625,
+        "eventToHandlerMs": 0.4000000059604645,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937006.2026,
+          "returnedEpochMs": 1797321937009.3882,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10788.5,
+          "eventTimeStamp": 10787.899999976158,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 2.3974609375,
+        "eventToHandlerMs": 0.6000000238418579,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937056.35,
+          "returnedEpochMs": 1797321937059.8894,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10839.699999988079,
+          "eventTimeStamp": 10838.899999976158,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 3.449951171875,
+        "eventToHandlerMs": 0.800000011920929,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937106.3425,
+          "returnedEpochMs": 1797321937110.737,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10890.899999976158,
+          "eventTimeStamp": 10890.399999976158,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 4.657470703125,
+        "eventToHandlerMs": 0.5,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937178.4731,
+          "returnedEpochMs": 1797321937180.2114,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 10960.09999999404,
+          "eventTimeStamp": 10959.699999988079,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.72705078125,
+        "eventToHandlerMs": 0.4000000059604645,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937221.1194,
+          "returnedEpochMs": 1797321937224.9817,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 11002.5,
+          "eventTimeStamp": 11002.299999982119,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.480712890625,
+        "eventToHandlerMs": 0.20000001788139343,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937244.2734,
+          "returnedEpochMs": 1797321937245.3838,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 11025.799999982119,
+          "eventTimeStamp": 11025.5,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.626708984375,
+        "eventToHandlerMs": 0.29999998211860657,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937295.629,
+          "returnedEpochMs": 1797321937296.9233,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 11077.09999999404,
+          "eventTimeStamp": 11076.799999982119,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.5712890625,
+        "eventToHandlerMs": 0.30000001192092896,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937316.1875,
+          "returnedEpochMs": 1797321937319.4204,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 11099.09999999404,
+          "eventTimeStamp": 11098.399999976158,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 3.0126953125,
+        "eventToHandlerMs": 0.7000000178813934,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937335.9973,
+          "returnedEpochMs": 1797321937339.3086,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 11119.09999999404,
+          "eventTimeStamp": 11118.799999982119,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 3.202880859375,
+        "eventToHandlerMs": 0.30000001192092896,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937360.8289,
+          "returnedEpochMs": 1797321937362.0635,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 11142.299999982119,
+          "eventTimeStamp": 11142,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.5712890625,
+        "eventToHandlerMs": 0.29999998211860657,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937418.994,
+          "returnedEpochMs": 1797321937420.4436,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 11200.59999999404,
+          "eventTimeStamp": 11200.199999988079,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.706298828125,
+        "eventToHandlerMs": 0.4000000059604645,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937436.8733,
+          "returnedEpochMs": 1797321937438.4253,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 11218.5,
+          "eventTimeStamp": 11218.09999999404,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.726806640625,
+        "eventToHandlerMs": 0.4000000059604645,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937455.18,
+          "returnedEpochMs": 1797321937459.4075,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 11239.5,
+          "eventTimeStamp": 11239.09999999404,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 4.420166015625,
+        "eventToHandlerMs": 0.4000000059604645,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937487.1165,
+          "returnedEpochMs": 1797321937494.349,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 11274.199999988079,
+          "eventTimeStamp": 11273.5,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 7.18359375,
+        "eventToHandlerMs": 0.699999988079071,
+        "handlerToPostHandlerMs": null
+      },
+      {
+        "node": {
+          "kind": "click-producing mouseup dispatch",
+          "sentEpochMs": 1797321937541.6082,
+          "returnedEpochMs": 1797321937542.841,
+          "x": 820.46875,
+          "y": 84
+        },
+        "input": {
+          "handlerAt": 11323.09999999404,
+          "eventTimeStamp": 11322.799999982119,
+          "timeOrigin": 1797321926220.1,
+          "trusted": true,
+          "hasFocus": true,
+          "visibilityState": "visible",
+          "activeElementId": "",
+          "stateBeforeHandler": {
+            "running": false,
+            "activeJob": 0,
+            "cancels": 0,
+            "button": "运行批量评测",
+            "generation": 0,
+            "mode": null,
+            "cancelLatencyMs": null,
+            "partialSeeds": 0,
+            "workerDisabled": false,
+            "slices": {
+              "count": 0,
+              "maxComputeMs": 0
+            },
+            "cancelTiming": {
+              "requestedAt": null,
+              "runnerStoppedAt": null,
+              "postAwaitAt": null
+            }
+          },
+          "postHandlerAt": null
+        },
+        "nodeInputToHandlerMs": 1.592041015625,
+        "eventToHandlerMs": 0.30000001192092896,
+        "handlerToPostHandlerMs": null
+      }
+    ],
+    "worker": {
+      "rows": 5,
+      "mode": "worker",
+      "state": {
+        "running": false,
+        "activeJob": 0,
+        "cancels": 0,
+        "button": "运行批量评测",
+        "generation": 1,
+        "mode": "worker",
+        "cancelLatencyMs": null,
+        "partialSeeds": 0,
+        "workerDisabled": false,
+        "slices": {
+          "count": 0,
+          "maxComputeMs": 0
+        },
+        "cancelTiming": {
+          "requestedAt": null,
+          "runnerStoppedAt": null,
+          "postAwaitAt": null
+        }
+      },
+      "result": {
+        "generation": 1,
+        "seeds": [
+          1365145197,
+          2682685793,
+          40415518,
+          863273770,
+          3951895519,
+          2066689950,
+          3811395989,
+          1312811519,
+          1941031831,
+          3235159734
+        ],
+        "summary": [
+          {
+            "id": "pure",
+            "label": "纯陀螺仪积分",
+            "runs": 10,
+            "rmseP50": 5.741606224883876,
+            "rmseP95": 5.7667340286296,
+            "rmseMean": 5.7403349262061045,
+            "steadyRmseP50": 8.030946269486654,
+            "steadyRmseP95": 8.07067311834401,
+            "nonConvergedPct": 0,
+            "tiltRmseP95": 5.351013214189517,
+            "yawRmseP95": 2.3081753320126297,
+            "tiltSo3P95": 5.348923535183061,
+            "yawSo3P95": 2.1654370946968253
+          },
+          {
+            "id": "comp",
+            "label": "互补滤波",
+            "runs": 10,
+            "rmseP50": 1.5055193860565426,
+            "rmseP95": 1.5199960660984533,
+            "rmseMean": 1.5039960216469515,
+            "steadyRmseP50": 1.5988629218131516,
+            "steadyRmseP95": 1.6273952671913265,
+            "nonConvergedPct": 0,
+            "tiltRmseP95": 1.0718840574726867,
+            "yawRmseP95": 1.083710134625564,
+            "tiltSo3P95": 1.0718825134038832,
+            "yawSo3P95": 1.0816066332438583
+          },
+          {
+            "id": "mahony",
+            "label": "Mahony",
+            "runs": 10,
+            "rmseP50": 1.6945221039679819,
+            "rmseP95": 1.7254809485684575,
+            "rmseMean": 1.6931702351962297,
+            "steadyRmseP50": 1.993089326593942,
+            "steadyRmseP95": 2.0286090377187285,
+            "nonConvergedPct": 0,
+            "tiltRmseP95": 1.0021290825385192,
+            "yawRmseP95": 1.4078913339049806,
+            "tiltSo3P95": 1.0021305088916312,
+            "yawSo3P95": 1.406232902570632
+          },
+          {
+            "id": "madg",
+            "label": "Madgwick",
+            "runs": 10,
+            "rmseP50": 1.3622291913827507,
+            "rmseP95": 1.3935318748659116,
+            "rmseMean": 1.3639254840941093,
+            "steadyRmseP50": 1.2922904108765585,
+            "steadyRmseP95": 1.3301462492550062,
+            "nonConvergedPct": 0,
+            "tiltRmseP95": 1.1112203580051725,
+            "yawRmseP95": 0.8435456703286738,
+            "tiltSo3P95": 1.111197749048424,
+            "yawSo3P95": 0.8421969966907795
+          },
+          {
+            "id": "kalman",
+            "label": "卡尔曼滤波",
+            "runs": 10,
+            "rmseP50": 1.3327277914047806,
+            "rmseP95": 1.3438700789597104,
+            "rmseMean": 1.3323621746945626,
+            "steadyRmseP50": 1.1259412090712089,
+            "steadyRmseP95": 1.133617018010536,
+            "nonConvergedPct": 0,
+            "tiltRmseP95": 1.181033981073261,
+            "yawRmseP95": 0.6524799388700013,
+            "tiltSo3P95": 1.1810046943951058,
+            "yawSo3P95": 0.6488544579935874
+          }
+        ]
+      },
+      "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）",
+      "elapsedMs": 5672.264404296875,
+      "settled": true
+    },
+    "timerBaseline": {
+      "samples": [
+        0.10000002384185791,
+        0,
+        0,
+        0,
+        0,
+        0,
+        4.4000000059604645,
+        5.799999982118607,
+        4.4000000059604645,
+        4.5,
+        5.700000017881393,
+        5.699999988079071,
+        4.5,
+        4.300000011920929,
+        4.300000011920929,
+        6,
+        21.899999976158142,
+        4.600000023841858,
+        7.399999976158142,
+        10.799999982118607,
+        5.9000000059604645,
+        4.9000000059604645,
+        4.5999999940395355,
+        4.9000000059604645,
+        6,
+        6,
+        4.5999999940395355,
+        4.9000000059604645,
+        4.5,
+        5,
+        4.300000011920929,
+        4.9000000059604645,
+        5.5999999940395355,
+        5.9000000059604645,
+        4.5,
+        5.200000017881393,
+        5.399999976158142,
+        5.9000000059604645,
+        4.5,
+        4.200000017881393
+      ],
+      "observations": [
+        {
+          "requestedAt": 17019.399999976158,
+          "observedAt": 17019.5,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17019.5,
+          "observedAt": 17019.5,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17019.59999999404,
+          "observedAt": 17019.59999999404,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17019.59999999404,
+          "observedAt": 17019.59999999404,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17019.59999999404,
+          "observedAt": 17019.59999999404,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17019.59999999404,
+          "observedAt": 17019.59999999404,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17019.59999999404,
+          "observedAt": 17024,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17024,
+          "observedAt": 17029.79999998212,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17029.899999976158,
+          "observedAt": 17034.29999998212,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17034.399999976158,
+          "observedAt": 17038.899999976158,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17038.899999976158,
+          "observedAt": 17044.59999999404,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17044.69999998808,
+          "observedAt": 17050.399999976158,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17050.399999976158,
+          "observedAt": 17054.899999976158,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17054.899999976158,
+          "observedAt": 17059.19999998808,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17059.19999998808,
+          "observedAt": 17063.5,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17063.5,
+          "observedAt": 17069.5,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17069.5,
+          "observedAt": 17091.399999976158,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17091.399999976158,
+          "observedAt": 17096,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17096,
+          "observedAt": 17103.399999976158,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17103.5,
+          "observedAt": 17114.29999998212,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17114.29999998212,
+          "observedAt": 17120.19999998808,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17120.19999998808,
+          "observedAt": 17125.09999999404,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17125.09999999404,
+          "observedAt": 17129.69999998808,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17129.69999998808,
+          "observedAt": 17134.59999999404,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17134.69999998808,
+          "observedAt": 17140.69999998808,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17140.69999998808,
+          "observedAt": 17146.69999998808,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17146.69999998808,
+          "observedAt": 17151.29999998212,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17151.29999998212,
+          "observedAt": 17156.19999998808,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17156.29999998212,
+          "observedAt": 17160.79999998212,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17160.79999998212,
+          "observedAt": 17165.79999998212,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17165.899999976158,
+          "observedAt": 17170.19999998808,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17170.29999998212,
+          "observedAt": 17175.19999998808,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17175.19999998808,
+          "observedAt": 17180.79999998212,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17180.899999976158,
+          "observedAt": 17186.79999998212,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17186.79999998212,
+          "observedAt": 17191.29999998212,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17191.29999998212,
+          "observedAt": 17196.5,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17196.5,
+          "observedAt": 17201.899999976158,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17201.899999976158,
+          "observedAt": 17207.79999998212,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17207.899999976158,
+          "observedAt": 17212.399999976158,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        },
+        {
+          "requestedAt": 17212.399999976158,
+          "observedAt": 17216.59999999404,
+          "runningBefore": false,
+          "runningAfter": false,
+          "generation": 1,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）"
+        }
+      ],
+      "kind": "setTimeout(0) event-loop latency, not input",
+      "allDuringBatch": false,
+      "count": 40,
+      "p50": 4.600000023841858,
+      "p95": 7.399999976158142,
+      "max": 21.899999976158142,
+      "percentileMethod": "nearest rank",
+      "frame": {
+        "at": 17260.79999998212,
+        "timeOrigin": 1797321926220.1,
+        "state": {
+          "running": false,
+          "activeJob": 0,
+          "cancels": 0,
+          "button": "运行批量评测",
+          "generation": 1,
+          "mode": "worker",
+          "cancelLatencyMs": null,
+          "partialSeeds": 0,
+          "workerDisabled": true,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "cancelTiming": {
+            "requestedAt": null,
+            "runnerStoppedAt": null,
+            "postAwaitAt": null
+          }
+        },
+        "status": "完成：10 个种子 × 10 s（seed 24301 → 3235159734）· P50/P95 为跨种子分布；稳态 = 每次运行末段 40%（* 倾角/偏航为 SO(3) 小角分解，不受欧拉奇点影响）；未收敛率 = 单次 10 s 内未连续 1 s 总误差 <2° 的比例；统计口径：精确（逐样本）；本批在 Web Worker 中执行（评测期间界面不卡）",
+        "frameTiming": {
+          "count": 3,
+          "max": {
+            "simulation": 1.0999999940395355,
+            "scene": 5.4000000059604645,
+            "ui": 5.300000011920929,
+            "metrics": 0,
+            "frame": 11.800000011920929
+          }
+        },
+        "visibilityState": "visible",
+        "hasFocus": true,
+        "activeElement": {
+          "id": "",
+          "tag": "BODY"
+        },
+        "longTaskSupported": true,
+        "longTaskReason": null,
+        "longTasks": [
+          {
+            "start": 104.09999999403954,
+            "duration": 320
+          },
+          {
+            "start": 526.5,
+            "duration": 1313
+          },
+          {
+            "start": 1845.3999999761581,
+            "duration": 447
+          },
+          {
+            "start": 2337.399999976158,
+            "duration": 59
+          },
+          {
+            "start": 3571.5,
+            "duration": 168
+          }
+        ]
+      }
+    },
+    "timerDuringBatch": {
+      "samples": [
+        8.800000011920929,
+        0.699999988079071,
+        4.700000017881393,
+        4.0999999940395355,
+        4.199999988079071,
+        4.0999999940395355,
+        15.100000023841858,
+        10.399999976158142,
+        11.100000023841858,
+        10.799999982118607,
+        11.300000011920929,
+        9.5,
+        8.800000011920929,
+        29.69999998807907,
+        24.700000017881393,
+        9.299999982118607,
+        16.600000023841858,
+        14.299999982118607,
+        9.600000023841858,
+        9.899999976158142,
+        11.800000011920929,
+        8.400000005960464,
+        9,
+        8.900000005960464,
+        12.099999994039536,
+        13.099999994039536,
+        9,
+        13,
+        8.200000017881393,
+        9.400000005960464,
+        10,
+        8.699999988079071,
+        8.5,
+        8.099999994039536,
+        9.800000011920929,
+        8.199999988079071,
+        11.200000017881393,
+        10.299999982118607,
+        7.700000017881393,
+        10
+      ],
+      "observations": [
+        {
+          "requestedAt": 17365.79999998212,
+          "observedAt": 17374.59999999404,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17374.59999999404,
+          "observedAt": 17375.29999998212,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 0,
+            "maxComputeMs": 0
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17375.29999998212,
+          "observedAt": 17380,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 1,
+            "maxComputeMs": 4.5
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17380,
+          "observedAt": 17384.09999999404,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 2,
+            "maxComputeMs": 4.5
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17384.09999999404,
+          "observedAt": 17388.29999998212,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 3,
+            "maxComputeMs": 4.5
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17388.29999998212,
+          "observedAt": 17392.399999976158,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 4,
+            "maxComputeMs": 4.5
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17392.399999976158,
+          "observedAt": 17407.5,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 6,
+            "maxComputeMs": 4.5
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17407.5,
+          "observedAt": 17417.899999976158,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 7,
+            "maxComputeMs": 4.5
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17417.899999976158,
+          "observedAt": 17429,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 8,
+            "maxComputeMs": 5.700000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17429.09999999404,
+          "observedAt": 17439.899999976158,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 9,
+            "maxComputeMs": 5.700000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17439.899999976158,
+          "observedAt": 17451.19999998808,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 10,
+            "maxComputeMs": 5.700000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17451.19999998808,
+          "observedAt": 17460.69999998808,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 11,
+            "maxComputeMs": 5.700000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17460.79999998212,
+          "observedAt": 17469.59999999404,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 12,
+            "maxComputeMs": 5.700000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17469.59999999404,
+          "observedAt": 17499.29999998212,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 13,
+            "maxComputeMs": 5.700000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17499.29999998212,
+          "observedAt": 17524,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 14,
+            "maxComputeMs": 5.700000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17524.09999999404,
+          "observedAt": 17533.399999976158,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 15,
+            "maxComputeMs": 5.700000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17533.399999976158,
+          "observedAt": 17550,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 16,
+            "maxComputeMs": 5.700000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17550,
+          "observedAt": 17564.29999998212,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 17,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17564.399999976158,
+          "observedAt": 17574,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 18,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17574,
+          "observedAt": 17583.899999976158,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 19,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17583.899999976158,
+          "observedAt": 17595.69999998808,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 20,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17595.69999998808,
+          "observedAt": 17604.09999999404,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 21,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17604.19999998808,
+          "observedAt": 17613.19999998808,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 22,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17613.19999998808,
+          "observedAt": 17622.09999999404,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 23,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17622.09999999404,
+          "observedAt": 17634.19999998808,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 24,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17634.29999998212,
+          "observedAt": 17647.399999976158,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 25,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17647.399999976158,
+          "observedAt": 17656.399999976158,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 26,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17656.399999976158,
+          "observedAt": 17669.399999976158,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 27,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17669.399999976158,
+          "observedAt": 17677.59999999404,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 28,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17677.59999999404,
+          "observedAt": 17687,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 29,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17687,
+          "observedAt": 17697,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 30,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17697,
+          "observedAt": 17705.69999998808,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 31,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17705.79999998212,
+          "observedAt": 17714.29999998212,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 32,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17714.29999998212,
+          "observedAt": 17722.399999976158,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 33,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17722.399999976158,
+          "observedAt": 17732.19999998808,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 34,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17732.19999998808,
+          "observedAt": 17740.399999976158,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 35,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17740.399999976158,
+          "observedAt": 17751.59999999404,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 36,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17751.59999999404,
+          "observedAt": 17761.899999976158,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 37,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17761.899999976158,
+          "observedAt": 17769.59999999404,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 38,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        },
+        {
+          "requestedAt": 17769.59999999404,
+          "observedAt": 17779.59999999404,
+          "runningBefore": true,
+          "runningAfter": true,
+          "generation": 2,
+          "slices": {
+            "count": 39,
+            "maxComputeMs": 7.200000017881393
+          },
+          "status": "批量评测准备中：30 个种子 × 30 s…"
+        }
+      ],
+      "kind": "setTimeout(0) event-loop latency, not input",
+      "allDuringBatch": true,
+      "count": 40,
+      "p50": 9.5,
+      "p95": 16.600000023841858,
+      "max": 29.69999998807907,
+      "percentileMethod": "nearest rank"
+    },
+    "beforeCancellation": {
+      "at": 17783.79999998212,
+      "timeOrigin": 1797321926220.1,
+      "state": {
+        "running": true,
+        "activeJob": 0,
+        "cancels": 0,
+        "button": "取消本次评测",
+        "generation": 2,
+        "mode": "worker",
+        "cancelLatencyMs": null,
+        "partialSeeds": 0,
+        "workerDisabled": true,
+        "slices": {
+          "count": 39,
+          "maxComputeMs": 7.200000017881393
+        },
+        "cancelTiming": {
+          "requestedAt": null,
+          "runnerStoppedAt": null,
+          "postAwaitAt": null
+        }
+      },
+      "status": "批量评测准备中：30 个种子 × 30 s…",
+      "frameTiming": {
+        "count": 10,
+        "max": {
+          "simulation": 9.399999976158142,
+          "scene": 2.199999988079071,
+          "ui": 2.5999999940395355,
+          "metrics": 0.699999988079071,
+          "frame": 11.399999976158142
+        }
+      },
+      "visibilityState": "visible",
+      "hasFocus": true,
+      "activeElement": {
+        "id": "",
+        "tag": "BODY"
+      },
+      "longTaskSupported": true,
+      "longTaskReason": null,
+      "longTasks": [
+        {
+          "start": 104.09999999403954,
+          "duration": 320
+        },
+        {
+          "start": 526.5,
+          "duration": 1313
+        },
+        {
+          "start": 1845.3999999761581,
+          "duration": 447
+        },
+        {
+          "start": 2337.399999976158,
+          "duration": 59
+        },
+        {
+          "start": 3571.5,
+          "duration": 168
+        }
+      ]
+    },
+    "cancelInput": {
+      "kind": "click-producing mouseup dispatch",
+      "sentEpochMs": 1797321944044.7927,
+      "returnedEpochMs": 1797321944053.056,
+      "x": 1355.125,
+      "y": 466.09375
+    },
+    "afterCancellation": {
+      "at": 17933.899999976158,
+      "timeOrigin": 1797321926220.1,
+      "state": {
+        "running": false,
+        "activeJob": 0,
+        "cancels": 1,
+        "button": "运行批量评测",
+        "generation": 3,
+        "mode": "worker",
+        "cancelLatencyMs": 76.90000000596046,
+        "partialSeeds": 1,
+        "workerDisabled": true,
+        "slices": {
+          "count": 44,
+          "maxComputeMs": 7.200000017881393
+        },
+        "cancelTiming": {
+          "requestedAt": 17831.09999999404,
+          "runnerStoppedAt": 17847.29999998212,
+          "postAwaitAt": 17908
+        }
+      },
+      "status": "已取消批量评测（用户取消）",
+      "frameTiming": {
+        "count": 13,
+        "max": {
+          "simulation": 9.399999976158142,
+          "scene": 3,
+          "ui": 2.5999999940395355,
+          "metrics": 0.699999988079071,
+          "frame": 11.399999976158142
+        }
+      },
+      "visibilityState": "visible",
+      "hasFocus": true,
+      "activeElement": {
+        "id": "",
+        "tag": "BODY"
+      },
+      "longTaskSupported": true,
+      "longTaskReason": null,
+      "longTasks": [
+        {
+          "start": 104.09999999403954,
+          "duration": 320
+        },
+        {
+          "start": 526.5,
+          "duration": 1313
+        },
+        {
+          "start": 1845.3999999761581,
+          "duration": 447
+        },
+        {
+          "start": 2337.399999976158,
+          "duration": 59
+        },
+        {
+          "start": 3571.5,
+          "duration": 168
+        }
+      ],
+      "input": {
+        "handlerAt": 17830.79999998212,
+        "eventTimeStamp": 17829.29999998212,
+        "timeOrigin": 1797321926220.1,
+        "trusted": true,
+        "hasFocus": true,
+        "visibilityState": "visible",
+        "activeElementId": "",
+        "stateBeforeHandler": {
+          "running": true,
+          "activeJob": 0,
+          "cancels": 0,
+          "button": "取消本次评测",
+          "generation": 2,
+          "mode": "worker",
+          "cancelLatencyMs": null,
+          "partialSeeds": 0,
+          "workerDisabled": true,
+          "slices": {
+            "count": 44,
+            "maxComputeMs": 7.200000017881393
+          },
+          "cancelTiming": {
+            "requestedAt": null,
+            "runnerStoppedAt": null,
+            "postAwaitAt": null
+          }
+        },
+        "postHandlerAt": 17846.79999998212
+      },
+      "observedAt": 17935.399999976158,
+      "result": {
+        "generation": 1,
+        "seeds": [
+          1365145197,
+          2682685793,
+          40415518,
+          863273770,
+          3951895519,
+          2066689950,
+          3811395989,
+          1312811519,
+          1941031831,
+          3235159734
+        ],
+        "summary": [
+          {
+            "id": "pure",
+            "label": "纯陀螺仪积分",
+            "runs": 10,
+            "rmseP50": 5.741606224883876,
+            "rmseP95": 5.7667340286296,
+            "rmseMean": 5.7403349262061045,
+            "steadyRmseP50": 8.030946269486654,
+            "steadyRmseP95": 8.07067311834401,
+            "nonConvergedPct": 0,
+            "tiltRmseP95": 5.351013214189517,
+            "yawRmseP95": 2.3081753320126297,
+            "tiltSo3P95": 5.348923535183061,
+            "yawSo3P95": 2.1654370946968253
+          },
+          {
+            "id": "comp",
+            "label": "互补滤波",
+            "runs": 10,
+            "rmseP50": 1.5055193860565426,
+            "rmseP95": 1.5199960660984533,
+            "rmseMean": 1.5039960216469515,
+            "steadyRmseP50": 1.5988629218131516,
+            "steadyRmseP95": 1.6273952671913265,
+            "nonConvergedPct": 0,
+            "tiltRmseP95": 1.0718840574726867,
+            "yawRmseP95": 1.083710134625564,
+            "tiltSo3P95": 1.0718825134038832,
+            "yawSo3P95": 1.0816066332438583
+          },
+          {
+            "id": "mahony",
+            "label": "Mahony",
+            "runs": 10,
+            "rmseP50": 1.6945221039679819,
+            "rmseP95": 1.7254809485684575,
+            "rmseMean": 1.6931702351962297,
+            "steadyRmseP50": 1.993089326593942,
+            "steadyRmseP95": 2.0286090377187285,
+            "nonConvergedPct": 0,
+            "tiltRmseP95": 1.0021290825385192,
+            "yawRmseP95": 1.4078913339049806,
+            "tiltSo3P95": 1.0021305088916312,
+            "yawSo3P95": 1.406232902570632
+          },
+          {
+            "id": "madg",
+            "label": "Madgwick",
+            "runs": 10,
+            "rmseP50": 1.3622291913827507,
+            "rmseP95": 1.3935318748659116,
+            "rmseMean": 1.3639254840941093,
+            "steadyRmseP50": 1.2922904108765585,
+            "steadyRmseP95": 1.3301462492550062,
+            "nonConvergedPct": 0,
+            "tiltRmseP95": 1.1112203580051725,
+            "yawRmseP95": 0.8435456703286738,
+            "tiltSo3P95": 1.111197749048424,
+            "yawSo3P95": 0.8421969966907795
+          },
+          {
+            "id": "kalman",
+            "label": "卡尔曼滤波",
+            "runs": 10,
+            "rmseP50": 1.3327277914047806,
+            "rmseP95": 1.3438700789597104,
+            "rmseMean": 1.3323621746945626,
+            "steadyRmseP50": 1.1259412090712089,
+            "steadyRmseP95": 1.133617018010536,
+            "nonConvergedPct": 0,
+            "tiltRmseP95": 1.181033981073261,
+            "yawRmseP95": 0.6524799388700013,
+            "tiltSo3P95": 1.1810046943951058,
+            "yawSo3P95": 0.6488544579935874
+          }
+        ]
+      },
+      "body": ""
+    },
+    "cancellation": {
+      "rawTiming": {
+        "requestedAt": 17831.09999999404,
+        "runnerStoppedAt": 17847.29999998212,
+        "postAwaitAt": 17908
+      },
+      "cancelledSeen": true,
+      "runnerSettled": true,
+      "runnerExisted": true,
+      "stopSource": "runner-stop",
+      "nodeInputToHandlerMs": 6.107421875,
+      "eventToHandlerMs": 1.5,
+      "handlerToRunnerStopMs": 16.5,
+      "requestToRunnerStopMs": 16.19999998807907,
+      "runnerStopToPostAwaitMs": 60.70000001788139,
+      "requestToPostAwaitMs": 76.90000000596046,
+      "eventToRunnerStopMs": 18,
+      "nodeInputToRunnerStopMs": 22.607421875,
+      "observedAfterStopMs": 88.09999999403954,
+      "clockNote": "Node/browser epoch uses timeOrigin+performance.now; event/runner/await use page monotonic time"
+    },
+    "final": {
+      "at": 17937.69999998808,
+      "timeOrigin": 1797321926220.1,
+      "state": {
+        "running": false,
+        "activeJob": 0,
+        "cancels": 1,
+        "button": "运行批量评测",
+        "generation": 3,
+        "mode": "worker",
+        "cancelLatencyMs": 76.90000000596046,
+        "partialSeeds": 1,
+        "workerDisabled": true,
+        "slices": {
+          "count": 44,
+          "maxComputeMs": 7.200000017881393
+        },
+        "cancelTiming": {
+          "requestedAt": 17831.09999999404,
+          "runnerStoppedAt": 17847.29999998212,
+          "postAwaitAt": 17908
+        }
+      },
+      "status": "已取消批量评测（用户取消）",
+      "frameTiming": {
+        "count": 13,
+        "max": {
+          "simulation": 9.399999976158142,
+          "scene": 3,
+          "ui": 2.5999999940395355,
+          "metrics": 0.699999988079071,
+          "frame": 11.399999976158142
+        }
+      },
+      "visibilityState": "visible",
+      "hasFocus": true,
+      "activeElement": {
+        "id": "",
+        "tag": "BODY"
+      },
+      "longTaskSupported": true,
+      "longTaskReason": null,
+      "longTasks": [
+        {
+          "start": 104.09999999403954,
+          "duration": 320
+        },
+        {
+          "start": 526.5,
+          "duration": 1313
+        },
+        {
+          "start": 1845.3999999761581,
+          "duration": 447
+        },
+        {
+          "start": 2337.399999976158,
+          "duration": 59
+        },
+        {
+          "start": 3571.5,
+          "duration": 168
+        }
+      ]
+    }
+  },
+  "pass": true
+}

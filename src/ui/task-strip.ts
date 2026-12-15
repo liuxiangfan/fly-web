@@ -102,9 +102,12 @@ export function mountTaskStrip(options: {
   let feedback = "";
   const previous = new Map<string, ParameterValue>();
 
-  for (const el of document.querySelectorAll<HTMLInputElement | HTMLSelectElement>("#panel input[id], #panel select[id]")) {
-    previous.set(el.id, readValue(el));
-  }
+  const syncValues = () => {
+    for (const el of document.querySelectorAll<HTMLInputElement | HTMLSelectElement>("#panel input[id], #panel select[id]")) {
+      previous.set(el.id, readValue(el));
+    }
+  };
+  syncValues();
 
   const render = (): void => {
     if (!strip) return;
@@ -163,6 +166,8 @@ export function mountTaskStrip(options: {
       return;
     }
     if (!el.id) return;
+    // 器件预设在 change 目标阶段静默写入多个滑块，按量化后的实值更新起点。
+    if (el.id === "imu-preset") return syncValues();
     const meta = parameterMeta(el.id);
     if (!meta) return;
     const before = previous.get(el.id);
@@ -214,6 +219,8 @@ export function mountTaskStrip(options: {
   render();
   return {
     setTask(next): void {
+      // 教材实验使用顶栏入口，不能沿用上一道预测题的返回位置。
+      if (next.kind === "experiment") byId("task-strip-return")?.remove();
       task = next;
       deviation = false;
       render();
@@ -230,6 +237,8 @@ export function mountTaskStrip(options: {
       programmatic = Math.max(0, programmatic - 1);
       sawReset = false;
       if (programmatic > 0) return;
+      // 预设最后的写入可能不冒泡，下一次手动编辑应以实际读回值为起点。
+      syncValues();
       if (programmaticChanges > 0 || programmaticReset) {
         showFeedback(
           "现场已装载",

@@ -1,15 +1,118 @@
 # 验证证据与证明边界
 
 > 文档定位（2026-11-18 整理）：本页是**证据使用规则 + 历史验证记录索引**。以下 v0.2.0 验收详情属于 2026-11-07 的旧构建，不表示当前源码已经通过同样验收。
-> **当前证据只认机器索引中的 current 条目**：[`generated/evidence-manifest.json`](generated/evidence-manifest.json)。当前机器事实见 [`PROJECT-STATE.md`](PROJECT-STATE.md)；当前教学评估与整改见 [`TEACHING-REVIEW-FIFTH-2026-11-19.md`](TEACHING-REVIEW-FIFTH-2026-11-19.md)。
+> **证据的当前状态以机器索引的 current 条目为准**：[`generated/evidence-manifest.json`](generated/evidence-manifest.json)。下文“当前候选”指各记录当时的候选。项目现状见 [项目状态](PROJECT-STATE.md)，第五次教学评估见 [教学复核](TEACHING-REVIEW-FIFTH-2026-11-19.md)。
 > 新代码／新构建必须重新采集并登记，不得将下列旧摘要、报告路径、像素或 CI 结果贴到新版本。历史细节继续保留，不能删除来伪造“当前通过”。
+
+## v1.0.0 本地候选
+
+2026-12-15，`release/v1.0.0` 基于 `2c8a30ff8bcb` 的未提交工作树。项目和锁文件的根版本改为 `1.0.0`，161 个产品输入的摘要为 `3eacf23ac371e4b4d35602f46fe96ea1`。本节日志位于 `D:/test-artifacts/quaternion-attitude/_ops/v100-eq82kf/`，截图目录相对 `D:/test-artifacts/quaternion-attitude/screenshots/`。本机使用 Node 24.14.0、Chrome 159 和 Electron 45.6.1 x64。
+
+| 范围 | 实测与证据 |
+|---|---|
+| 网页 | `3eacf23ac371-8bd31fa040a5724a`。类型、155 项基础检查、契约、构建、19 项预算、5 条教材逐字段复算通过。[体积报告](generated/size-report.json)记录 13 个 JS 文件共 1013385 B，逐文件 gzip 合计 316763 B。[性能报告](generated/perf-report.json)记录软件渲染下 40 次输入 p95 为 4.53 ms，批量定时器 p95 为 66.5 ms，取消请求到停止为 46.5 ms。`strict.log` 核验两份报告与源码和网页产物一致。 |
+| 浏览器 | `smoke/summary-both.json` 记录独立预览端口 4175 上完整一轮应用 108 项和设备替身 21 项，零失败、警告和重启。`de-web-ycHne3/report.json` 记录 4173 上冷启、刷新、重启，保存、比较、重跑、恢复和暂存导出通过，26 个目标、12 张截图，控制台错误和页面异常均为 0。首屏静态依赖含 `teaching-ui` 与 `runner`，6 个 JS 共 903927 B，逐文件 gzip 合计 274273 B。首次 `de-web-EYMx2I` 未能启动浏览器，指定本机 Chrome 路径后重测通过。 |
+| 桌面打包 | `3eacf23ac371-56538ee08b55b4fa`。双端隔离、32 项宿主测试和独立副本内的 `npm run desktop:pack` 通过。`pack.log` 核验 53 个应用文件。便携版与 NSIS 的 `app.asar` SHA-256 均为 `eef2f51f3e3346e8bbee10fdeef6fd16bf174d0e7a3f12c8ec8be12f97af16c0`。`pack/release-desktop/Quaternion-Attitude-1.0.0-win-x64-portable.exe` 未签名，111604036 B，Windows 版本资源为 `1.0.0`，PowerShell 复算 SHA-256 `96e4305353fa8730e75f2cbbc437ba0028057b6148c2581625d2ab2cf9715db3` 与同目录 `SHA256SUMS.txt` 一致。 |
+| 便携版历史与调参 | `desktop-history-2sQVVC/report.json` 记录 3 次正常退出，读取 200003 行，保留 200000 帧，截断 3 帧并拒绝整段调参。取消重置保留 15 帧，核对导出 15 行。无参考和外部参考日志分别进入诊断和物理评价。`desktop-four-V8a2is/report.json` 中 ESKF、互补、Mahony、Madgwick 各 12 个候选，留出种子数分别为 8、2、2、2，四组应用读回均与所选参数一致。 |
+| 数据用途与模拟 AI | `desktop-use-12DXHt/desktop-use-probe.json` 记录 22 项检查、76 次交互、3 次正常退出。过期结果保留历史数字并禁止应用，损坏的用途记录保留原件。`D:/test-artifacts/quaternion-attitude/visual/desktop-smoke-KPrEFE/summary.json` 记录模拟服务的 9 组检查，覆盖预期的 401 错误恢复、4 个候选本地复算、8 个独立留出种子、ESKF 参数应用读回和报告下载及只读导入。两组均为零警告、零非预期错误，使用的便携 EXE 与上表 SHA-256 一致。 |
+
+本次未执行首次使用者人工计时、独立干净 Windows 系统测试、安装卸载、真实硬件、人工读屏、600 s 长稳或真实 AI 增益实验。正式发布须按合并提交重新打包和验收，另核对 CI、线上构建、下载件与校验值。
+
+## 最终审查修复回归
+
+### 交叉复核后的同源候选
+
+2026-12-15，基于 `2c8a30ff8bcb` 的未提交工作树。161 个产品输入文件摘要 `7c9891cc4064d9cc0dde3e5b16d39415`。以下 `screenshots/` 和 `visual/` 相对 `D:/test-artifacts/quaternion-attitude/`，其余本机文件位于 `_ops/final-fix-V0mBwK/followup-whX88r/`。截图现场受项目保留期约束。
+
+| 范围 | 实测与证据 |
+|---|---|
+| 基础验证 | `gate-5/` 和修订探针后的 `gate-6/` 均通过类型检查、`npm run check`、网页构建、19 项预算、5 条教材复算、桌面构建、双端隔离和 32 项宿主测试。两次构建的双端标识分别相同，`gate-6/strict.log` 对照最终源码和网页产物核验了更新后的体积与性能报告。 |
+| 浏览器冒烟 | `smoke-nav/summary-both.json` 对应同一网页构建，应用 108/108、设备替身 21/21，零失败、零警告、零跳过、零重复。复盘导航采集 60 帧，最大误差在最后一个证据点，检查末尾提示后从序号 57 跳到 43，返回同一次运行的第 57 帧，时间戳一致。 |
+| 网页 | `7c9891cc4064-8bd31fa040a5724a`。[体积报告](generated/size-report-7c9891cc.json)记录 13 个 JS 文件共 1013385 B，逐文件 gzip 合计 316763 B。主包和诊断分片的有效余量分别约 0.5、0.3 KiB，预算未变。[性能报告](generated/perf-report-7c9891cc.json)使用 Chrome 159、SwiftShader，40 次输入 p95 为 3.86 ms，批量期间定时器 p95 为 16 ms，取消请求到停止为 26.4 ms，控制台错误 0。 |
+| 下载和恢复 | 4173 上独立 Chrome 配置禁用缓存、绕过 SW，1366×768。`chrome-lr9fqZ/trace.json` 记录下载被取消，拒绝重置后保留 915 帧。`boundary-bapmzZ/trace.json`、`cap.log` 记录逐行核对 30000 帧 CSV 后移除暂存段，原回放可再开启采集。两组共 25 张图，未记录控制台或页面异常。 |
+| 网页历史和工作台 | `screenshots/de-web-xxdLV8/report.json` 三轮各记录 6、10、10 个请求，冷启、刷新、重启、重跑和恢复通过，12 张图、26 次目标检查。`cold-solo.log` 与 `visual/tuning-regression-FGbUw3/` 中桌面静态预览冷启动无调参请求，打开时加载 3 个调参资源。回放与 Worker 的 Mahony 终态最大分量差 0，只读导入保持配置。 |
+| Windows x64 包 | `7c9891cc4064-56538ee08b55b4fa`。`pack.log` 核验 53 个文件，`pack/release-desktop/` 内未签名便携版与 NSIS 安装包的 `app.asar` SHA-256 均为 `53352d9ac0fa08343d33c785586a2f507c3e1f09c65e577f5abe58509bca3c90`。以下三组均核对同一便携文件 SHA-256 `23637d8e013d9189c25e451a6da94b1f52aa162ffc0096341ee71ddb18d65a99`。 |
+| 便携版历史 | `screenshots/desktop-history-vVGj8w/report.json` 使用独立目录、合成 CSV 和测试接口准备两组固定模拟配置。界面保存、比较、隔离重跑、恢复、导出和重启通过。长日志读取 200003 行，保留 200000 帧，截断 3 帧。取消重置前后保留 13 帧，导出 13 行。无参考与外部参考日志分别进入诊断和物理评价。3 次启动均退出 0，进程与端口释放。8 张图、61 次控件点击均核对焦点、可视范围和五点命中。 |
+| 调参与数据用途 | `screenshots/desktop-four-0TiQvn/report.json` 中 ESKF、互补、Mahony、Madgwick 各 12 个候选，分别使用 8、2、2、2 个留出种子，应用读回及只读报告通过，12 张图、45 次点击。`screenshots/desktop-use-8JP0pD/desktop-use-probe.json` 共 22 项、17 张图、76 次交互，3 次自然退出。第 11 张图核对过期正文明确不能应用，保留原结果。失败场景由探针模拟 Worker 报错，损坏账本为独立夹具。三组桌面记录均无非预期控制台或页面错误。 |
+
+首轮 `smoke/summary-both.json` 为 128 通过、1 失败。最大误差处于末尾，点击下一证据后仍为第 19 帧，点击上一证据到了第 4 帧。旧测试误把这两次点击当作往返。修订后的测试先收集至少 60 帧并停止追加，保持仿真实时推进，检查末尾提示，要求实际移动并返回同一运行、序号和时间戳。完整复跑记录见 `smoke-nav/`。并行执行的工作台专项在第 17/39 次复算时超过 120 秒，保留 `cold.log`，按原时限单独复跑通过。
+
+未执行安装卸载、独立干净系统、首次使用者人工计时、真实硬件、人工读屏、600 s 长稳或新一轮真实 AI 增益实验。此次未提交、推送、部署或发布。
+
+### 首轮修复候选
+
+2026-12-15，基于 `2c8a30ff8bcb` 的未提交工作树。161 个产品输入文件摘要 `e184277306f4c852fae6345ef359a8c8`。以下本地路径相对 `D:/test-artifacts/quaternion-attitude/`，本轮目录为 `_ops/final-fix-V0mBwK/`。上一轮体积和性能已按 `52ae5030` 归档。
+
+| 范围 | 本轮结果与证据 |
+|---|---|
+| 基础验证 | `gate-3/` 中 `tsc → check → build → budget → doc → desktop → targets → host` 依次退出 0。基础 155 项、契约、教材 5 条逐字段复算、双端隔离、宿主 32 项均通过。`strict.log` 对应源码与网页构建严格绑定。 |
+| 体积和性能 | 网页 `e184277306f4-13923d445cacaf95`。[体积报告](generated/size-report-e1842773.json)中 13 个 JS 共 1012995 B，逐文件 gzip 共 316598 B，19 项预算通过，未调整门槛。主包余量 675 B，诊断分片约 0.3 KiB。[性能报告](generated/perf-report-e1842773.json)实测 Chrome 159、SwiftShader，鼠标输入 40 次 p95 为 4.66 ms，批量期间定时器 p95 为 16.60 ms，取消请求到停止为 16.20 ms。 |
+| 完整冒烟 | `smoke/summary-both.json` 与网页构建一致，独立预览 4175，应用 108 项、设备替身 21 项，失败、警告和重启均为 0。干净源禁用 HTTP 缓存、首次联网安装后断网刷新，以及 v6 升至 v7 后断网刷新，均可切换三种工作模式、打开诊断报告和导出。目录数量均为 19、3、13、6，确认更新仅刷新一次。 |
+| 下载与回放 | 在 4173 的独立 Chrome 159 配置下禁用缓存、绕过 SW，1366×768。`chrome-XpuaEU/trace.json` 记录浏览器拒绝下载，339 帧触发未保存提示，取消重置后保留 339 帧。`boundary-INM3pM/trace.json` 和 `cap.log` 记录合成日志 30000 帧，下载完成后逐行计数，确认移除后原回放可再勾选采集。两组共 25 张截图，无控制台错误或页面异常。 |
+| 网页记录与桌面工作台预览 | `screenshots/de-web-w2RUTC/report.json` 各轮单独核对 6、7、6 个脚本请求，保存、比较、重启、重跑、恢复与暂存导出通过，12 张截图、26 次目标检查，控制台和页面异常为 0。`cold.log` 和 `visual/tuning-regression-kSDmuc/` 对应桌面构建静态预览，冷启动调参请求 0 个，打开后 3 个，回放与 Worker 的 Mahony 终态最大分量差 0。报告只读导入未改配置。 |
+| 桌面打包 | `e184277306f4-d6be002e7cae6afa`，Electron 45.6.1 x64。`pack-3.log` 核对 53 项文件，`pack-3/release-desktop/` 内未签名便携版和 NSIS 安装包的 `app.asar` SHA-256 均为 `73fe948b1bd031acb4ae37240ed8a6b7b0e1b93b97fe2c88bcc3f53c385db1e0`。便携版有同名 `.sha256`。 |
+
+首轮便携版 `screenshots/desktop-four-0GiPh1/`、`screenshots/desktop-use-MqXEcC/` 的自动检查通过。逐图复核发现第 11 张用途登记截图中，顶部已提示过期，正文仍写可应用。后续候选修正正文并增加断言。历史探针 `desktop-history-JTb0Ru`、`desktop-history-rIIjfl`、`desktop-history-KwjMUy`、`desktop-history-KnvsQS` 分别在焦点、重启仿真或确认框后续操作处失败。`followup-whX88r/child.log` 记录协议返回后原生确认框仍打开，主窗口不可用。探针改为核对本轮进程、弹窗正文和按钮焦点，通过原生按钮操作。`desktop-history-jhSHm9` 仅用于旧快照诊断，正式验收见上方新候选。
+
+修复前两条 Chrome 反例保留在 `screenshots/final-review-nB7Al0/`。中途的工作模式接口类型错误、首次专项截取未执行断言、两次打包准备在复制目录时退出 127，均未计为通过。重新运行完整检查和两种断网用例，并在独立目录逐文件复制、匹配源码摘要后打包。未在本轮补测人工计时、独立干净 Windows、安装卸载、真实设备、读屏、600 s 长稳或真实 AI 增益。
+
+## 阶段 DE 同源候选
+
+2026-12-15，工作树基于 `2c8a30ff8bcb`，161 个产品输入文件的摘要为 `52ae50305abe26060232afeb28ddc985`。逐项实测值与完成依据见[阶段 D 回执](SELF-STUDY-ROADMAP.md#阶段-d-回执)和[阶段 E 回执](SELF-STUDY-ROADMAP.md#阶段-e-回执)。E1、E3 按项目所有者决定标记完成，未新增人工计时或独立系统测试证据。以下本机路径均相对 `D:/test-artifacts/quaternion-attitude/`。临时截图会按项目清理规则到期，表中记录不作为新的 CI、长期稳定性或发布证据。
+
+### 网页与性能
+
+- 网页 `52ae50305abe-a8d2c9c6b4252196`。`_ops/de-verify-BSdSPR/` 内的 `tsc.log`、`check.log`、`build.log`、`budget.log`、`doc.log`、`strict.log` 对应类型、检查、构建、19 项预算、复算与严格校验，均退出 0。主包有效余量约 0.1 KiB，未调整上限。[体积报告](generated/size-report-52ae5030.json)的 13 个 JS 文件共 1007266 B，逐文件 gzip 合计 314013 B。已保留前一份[体积](generated/size-report-a96a23bb.json)和[性能](generated/perf-report-a96a23bb.json)报告。
+- `smoke/summary-both.json` 由 `node scripts/ci-run-smoke.mjs --shard=both --runs=1` 产生。Chrome 159，应用 108、设备替身 21，清单完整，失败、警告、未计划重启均为 0。`teaching-gui/report.json` 另测零偏引导，学习模式到关闭课程 12.674 s，5 次目标检查，不能替代 B1 人工计时。
+- `screenshots/de-web-6KwwxT/report.json` 由 `node scripts/history-web-probe.mjs` 采集。Edge 159 禁用缓存并绕过 Service Worker，静态图与 6 次 JS 请求相符，全部 HTTP 200。`teaching-ui`、`runner` 均在首屏加载。复开记录、隔离重跑和暂存导出 74 帧通过，12 张图、26 次目标检查、130 个命中点，控制台和页面异常均为 0。
+- 入口脚本补测时 4173 端口一度不可用。恢复预览并核对构建后强刷，Chrome 在 1366 → 960 → 961 → 1366 px 下依次显示双栏、单栏、双栏、双栏，整页横向溢出均为 0。暂停按钮 20 个采样点全部命中，控制台和页面异常为 0。见 `viewport-retest.json` 和 `viewport-comparison.png`。
+- [性能报告](generated/perf-report-52ae5030.json)使用 Chrome 159、1440×900、SwiftShader。40 次真实鼠标输入 p95 为 4.19 ms，批量期间定时器 p95 为 26.5 ms，取消请求到计算停止为 30 ms。`teaching.json` 是通用 `soak.mjs` 运行的 90 s 常规负载。另用 `node scripts/soak-teaching.mjs --teaching --seconds=90 --interval=3000` 采集 `teaching-90.json`，核对 `teaching-load/v2`、31 次采样、2 次换源、停采后静止，判定通过。未重跑 600 s 长稳。
+
+### 桌面与故障反例
+
+- 桌面 `52ae50305abe-8e6c21977e07f0e8`。同一 `_ops/de-verify-BSdSPR/` 下的 `desktop.log`、`targets.log`、`host.log`、`pack.log` 均退出 0。`pack/release-desktop/` 含未签名的 `Quaternion-Attitude-0.6.0-win-x64-portable.exe` 和 `.exe.sha256`。两包内 `app.asar` 的 SHA-256 均为 `2cd626f2382850627602e32ab38e2c0e86ed5bc118c3403d24ebcbaebcff914a`。只验证便携版运行，未验安装卸载、独立系统、真实硬件或人工读屏。
+- `node scripts/desktop-history-probe.mjs --exe=<便携包>` 对应 `screenshots/desktop-history-6BckCm/report.json`，模拟配置与精确步数由测试接口准备，保存、比较、恢复、带入日志和导出通过页面控件完成。三次启动均正常退出，进程与端口释放。另加 `--four` 对应 `screenshots/desktop-four-IWO9eG/report.json`。两组分别有 5、12 张图和 61、45 次点击，均检查控件矩形、焦点和五点命中。
+- `node scripts/desktop-use-probe.mjs --exe=<便携包>` 对应 `screenshots/desktop-use-bbyQju/desktop-use-probe.json`。22 项、17 张图、76 次交互，三次启动均正常退出。两种失败由测试模拟 Worker 报错，坏文件用独立目录构造。成功、取消与重启走正常程序路径。验证后把种子改到 24305，面板提示重新对照且不能应用。
+- `node scripts/desktop-smoke.mjs --exe=<便携包>` 对应 `visual/desktop-smoke-zAw1uw/summary.json`。本机模拟上游 9 项、11 张图，预设一次 401 后恢复，4 个候选复算后保留卡片，独立 8 种子验证、应用和报告导入通过。未测真实模型增益。上述桌面通过组均无非预期控制台或页面错误。各组截图以联系图复核，并对照目标几何与读回值。
+- 首轮 `a96a23bb7ec8` 打包下载超时，离线重试后桌面版拦截内联窗口脚本。旧现场 `screenshots/desktop-history-urNDrx`、`desktop-history-yJS4zm` 保留重绘计数干扰与窗口失焦。将同步逻辑移入入口模块，新增检查在旧产物失败、重建后通过。打包复用项目已安装且与锁文件相符的 Electron 45.6.1 x64，未测首次下载。新构建初测 `desktop-history-IBbuaQ`、`desktop-four-A8xszI`、`desktop-four-U2tCe8` 分别遇到面板帧号刷新滞后、ESKF 仍在复算、报告标题与应用记录分属不同元素。修正探针后重新运行，失败原件未计作通过。
+
+## 三阶段质量复核
+
+2026-12-14，基于 `2c8a30ff8bcb` 的未提交工作树。源码摘要 `2d795b4be877d19db534b1f8977277ee`，网页构建 `2d795b4be877-7100c8d4b9636a61`。本机现场位于 `D:/test-artifacts/quaternion-attitude/screenshots/ABC-finish-2IGh8S/`。
+
+- `tsc → check → build → budget → doccheck --recompute` 通过，19 项预算均通过，未调线。独立重建的[三阶段体积报告](generated/size-report-2d795b4b.json) 包含 13 个 JS 文件，原始 `999107 B`、gzip `310577 B`、`driftProblems=[]`。已归档[阶段 C 报告](generated/size-report-9f665e0d.json)。`evidence:verify` 已通过源码、构建和索引绑定。浏览器现场为本地回归记录，不计作索引中新的视觉或长稳报告。
+- 合并冒烟执行 126 项后浏览器会话关闭，缺少 3 个串口场景，`smoke.json` 保留该次失败。两个独立分片 `smoke-app.json` 和 `smoke-devices.json` 分别 **108/108、21/21**，逐项匹配清单，构建身份一致，失败、跳过、重复、未计划重启及控制台错误均为 0。硬件测试使用软件替身。
+- Chrome 158 使用独立配置、绕过缓存和 Service Worker，复用 4173 预览。三档各 9 组，加 14 组专项，共 41 组通过。`summary.json` 仅统计各份报告中的通过场景，含 79 张截图、189 次目标检查、945/945 个中心和内角采样点。目标全矩形在视口内，控制台和页面异常为 0。按联系图核对截图并查看关键状态原图。操作与读数详见[工程计划](SELF-STUDY-ROADMAP.md#三阶段质量复核)。
+- 修复前 8 组反例在 `before/`。内置浏览器点击学习超时、临时脚本的截图函数名和选择器转换错误、滚动未结束、等价表未展开及早于刷新读数均未计入通过。复验使用 `final-1280/`、`final-1366/`、`final-1920/`、`after/`、`repeat/`、`legends/` 各自的 `report.json`。B1 首次使用者人工计时、读屏、真实系统字体、真实设备、600 s 长稳与便携包未验。
+
+## 阶段 C 教材与练习候选（2026-12-14，本地工作树）
+
+- 源码摘要 `9f665e0d2f51fe71a89d28faf1d9291e`，网页构建 `9f665e0d2f51-01afb06950c14f1e`，158 个产品输入文件，基于提交 `2c8a30ff8bcb` 的未提交工作树。最终 `tsc → check → build → budget → doccheck --recompute` 通过，19 项预算未调线；独立体积报告 `raw=996584 B`、`gzip=309318 B`、13 个 JS 文件、无漂移，登记为 `size-current`，`evidence:verify` 通过。上一构建（`6fc1e6fc`）的旧报告按归档规则另存为 [size-report-6fc1e6fc.json](generated/size-report-6fc1e6fc.json)。
+- 浏览器 **15 组 + 手动题 4 组全部通过，console error/pageerror 0**：229 张截图、153 个目标、765 个采样点（全矩形在视口内 + 中心/四角 `elementFromPoint` 命中）全部有效，4173 预览与本地构建逐字节一致。覆盖九个主题导航、6 道预测题（含取消→重来、笔记保存与恢复）、第 2 题门控对照（RMSE 22.54°→19.44°、峰值 47.48°）、第 4 题 β 表格、Mahony 单帧手算、存储写满草稿保留，以及手动题 6/8/9/10 的同种子单轮读数。实测见 `D:/test-artifacts/quaternion-attitude/screenshots/stage-C-close-4I4HTA/` 的 `summary.json`、各组 `results.json` 与 PNG，关键截图已逐张查看。
+- 首轮旧构建复测发现的可复现问题（第 3 题泄题、第 4 题证据摘要、任务条状态、单边范围、学习模式对照台、投影/索引泄题、README 直给答案）已修复并重建重验；两次测试脚本问题（URL 比对误伤 `#s=`、恢复窗只认单窗口）保留原始日志（`proof-*`、`web3-9/`），未计入通过。
+- **边界**：手动题 6/8/9/10 为同种子单轮读数，非多种子统计；600 s 长稳、完整 129 项冒烟、真实硬件、读屏、真实系统字体与便携包未在本候选重跑；存储失败为独立配置注入模拟。阶段 C 通过项与未验边界见[工程计划回执](SELF-STUDY-ROADMAP.md#阶段-c-回执)。
+
+## 阶段 B 界面与操作候选（2026-12-13，本地工作树）
+
+- 源码摘要 `7260003377e185fc2491c446dbe48268`，网页构建 `7260003377e1-cfcb0e154bee9057`，156 个产品输入文件。最终 `tsc → check → build → budget → doccheck --recompute` 通过，19 项预算未调线；独立报告 `raw=989879 B`、`gzip=305921 B`、12 个 JS 文件、无漂移，`evidence:verify` 通过。
+- 定向浏览器 **9 组 + 补充 4 组全部通过，console error/pageerror 0**。覆盖三档桌面、三模式、参数编辑、分析最大误差、公式往返、曲线时间窗与隐藏、课程 10 秒、文字档、文档焦点、运行中切模式、局部滚动和 200% 页面缩放。实测见 `D:/test-artifacts/quaternion-attitude/screenshots/stage-B-final-VDO8TO/ui-final-04/report.json` 与 `extra/report.json`，关键截图已逐张查看。
+- 200% 缩放初次发现顶部控件和右栏超出可视区域，已用 `visualViewport` 窄布局修正并复测；根节点无溢出不再作为唯一判据。文档表格 `350→560 px` 的横向滚动实测 `scrollLeft 0→210`。Kp/β 读回 `2.50/0.40`，公式返回纵坐标误差 `0 px`，运行中切模式时间 `1.222→2.552 s` 且 `playing=true`。
+- **边界**：B1 只有自动路径 `11.285 s` 和数值结果，首次使用者人工计时未测；读屏、真实系统字体设置、真实硬件、600 s 长稳、便携包和完整 129 项冒烟未在本候选重跑。页面缩放为 Chromium page scale，不冒充人工系统缩放或读屏通过。2026-12-15，项目所有者根据自动回归结果确认 B1 完成，见[阶段 B 回执](SELF-STUDY-ROADMAP.md#阶段-b-回执)。
+
+## 阶段 A 数值与复现候选（2026-12-13，本地工作树）
+
+- 源码摘要 `40349a2863857ac943964b6cd77166a0`，网页构建 `40349a286385-a383d609fdd115b1`，基于提交 `2c8a30ff8bcb8ae68bceb78a65f92d1223066a0b` 加未提交修改。逐项输入、数值和未验边界见[工程计划回执](SELF-STUDY-ROADMAP.md#阶段-a-回执)。
+- `npx tsc --noEmit → npm run check → npm run build → npm run budget → npx tsx scripts/doccheck.ts --recompute` 依次通过；预算 19/19，未调整上限。体积独立重建报告全部 JS `raw=986402 B`、`gzip=304297 B`、11 个文件，`driftProblems=[]`。
+- 首轮应用分片 107/108：惯导理想输入夹具继承了前序校准。修正夹具并补齐缺磁、全帧参考、记录节拍和惯导中途开启反例后，第二轮应用分片 **108/108、0 FAIL、0 warning**，页面与本地构建标识一致。设备分片和 600 秒长稳未在本轮重跑。
+- 首轮 `size-current` 与当前源码、构建不匹配的旧报告保留为 [`generated/size-report-6ca7e7bb.json`](generated/size-report-6ca7e7bb.json)，新报告按生成器独立采集、登记；`npm run evidence:verify` 通过源码、产物与索引交叉校验。首轮及复测日志、截图、下载档案均位于 `D:/test-artifacts/quaternion-attitude/screenshots/stage-A-e9s8Ek/`。
+- 独立 Chrome 158 的 `1280×720` 前台检查完成全帧导出、挑战拒绝、回看锁定、惯导开关、文档焦点返回和真实配置档案下载。7 个记录目标全矩形及五点命中 35/35，8 张最终截图已逐张查看，控制台错误 0；下载档案 `elapsedSec=durationSec=1.562 s`。内置浏览器两次超时未计为通过，测试脚本的接口误用和漏开记录保留在原始日志中。详见 `front-end/final/` 的 `report.json`、`archive-report.json` 与 PNG。
 
 ## 后续优化阶段1/2/3/5 最终候选证据（2026-11-20）
 
 - 最终身份：`sourceDigest=ed0f78fb0e2f756be234f370b1954f11`、`buildId=ed0f78fb0e2f-fd379a47f3f6d9f4`、135 个输入文件（工作树 dirty，提交 `7d5cf97`）。预算 **19/19**：新增 CSV 导出 tools-ui 分类；全部 JS 名义经所有者授权 325→328 KiB（有效 292.5→295.2，实测 295.1、余 0.1 KiB）；产物总量 2029.5/2029.5 KB 贴线。贴线事实不粉饰。
 - 门禁：`npx tsc --noEmit` PASS；`npm run check` 全绿（含 statuscheck 与 evidencecheck）；`npm run build` PASS。五轮稳定性 `generated/stability-local-windows-ed0f78fb-final.json`：**129×5 全绿**（app 108 + devices 21，零 warning、零未计划重启）。过程记录：第一次尝试第 1 轮渲染进程被系统回收（工作集峰值 4.6 GB），第二次第 4 轮导航超时（均环境类，非产品断言），第三次完整通过；未把失败轮次丢弃成「一直稳定」。
 - 三份 600 s 长稳全 PASS、未豁免：教学 `soak-teaching-600-ed0f78fb-final.json`（119 样本、9 真实换源、11 取消落定、runId→20、水位 −0.984 MB／趋势 2.515 MB）；批量 `soak-batch-600-ed0f78fb-final.json`（水位 +2.410 MB／趋势 7.334 MB）；重连 `soak-reconnect-600-ed0f78fb-final.json`（66/66 恢复、水位 +8.348 MB／趋势 18.135 MB）。末段与采样覆盖均 PASS，控制台/动作错误 0。
-- 性能 `generated/perf-report.json`：30.3 fps、真实输入 p95 5.910 ms、可交互 2424 ms、控制台 0；与早期 2.86 ms 为不同机器负载下的不同采集，不归因性能回退。
+- [性能报告](generated/perf-report-ed0f78fb.json)记录 30.3 fps、真实输入 p95 5.220 ms、可交互 2424 ms、控制台错误 0。前次文字记录为 5.910 ms，本次按归档的 `inputLatency.p95` 更正。与早期 2.86 ms 为不同机器负载下的不同采集，不归因性能回退。
 - 视觉 11 张（`generated/visual-evidence-ed0f78fb0e2f756be234f370b1954f11-ed0f78fb0e2f-fd379a47f3f6d9f4-1cf5519b-86b8-4802-8212-e4db0f795fa5.json`）已实际逐张查看：桌面/320/390/768、200% 缩放、三视图、文档与两种打印，无意外重叠、横向溢出或空白画布，控制台 0。复盘导航、实验报告（面板+打印态）、三档与更新横幅另有 `D:/test-artifacts/quaternion-attitude/visual/` 下专项截图。模型视觉检查，不扩大为所有者逐图验收或读屏通过。
 - 7 条新 current 已登记，`evidence:verify` 三层绑定通过（索引 98 条、current 8 条）。真实硬件仍为软件替身、GPU IBL 未实测、远端 CI/发布未授权；第4点新增预测题按所有者要求未做。主包静态引用 teaching-ui（共享 chart.ts）的边界已在 PROJECT-STATE 登记，留给后续结构专项。
 
@@ -165,12 +268,14 @@ node scripts/evidencecheck.mjs --require-source --require-build   # npm run evid
 **采集成功 ≠ 视觉判定通过**：截图是自动化采集的产物；人工视觉判定与读屏抽查记在
 [`ACCESSIBILITY-ACCEPTANCE.md`](ACCESSIBILITY-ACCEPTANCE.md)，未做就写未做。
 
-## 7. 性能与体积（本轮新增）
+## 7. 性能与体积（历史实测）
+
+下表固定到 `17a3683` 收录的 `d97bbbafb374-4ace2bc8a8795108`。旧文主包数字为 281.8 / 105.0，未找到完全匹配的原件，下表改列可复核的同次构建数据。
 
 | 报告 | 内容 | 结论 |
 |---|---|---|
-| `generated/perf-report.json` | 真实墙钟指标：首次可交互、rAF 帧间隔（墙钟帧率）、长任务、输入延迟 p95、批量（Worker）耗时、**主线程降级取消延迟**、堆峰值 | PASS：控制台零错误、输入延迟 p95 6.1 ms、取消延迟 10.0 ms、首次可交互 3.0 s |
-| `generated/size-report.json` | sourcemap 定量归因（独立重建到 `dist-size/`，不动 `dist/`）：chunk 级 raw/gzip + 主包按职责分组 | three（vendor）513.1 KB / 128.8 gzip、主包 281.8 KB / 105.0 gzip、Worker 43.0 / 15.4、文档演示 22.3 / 9.1、引导课程 11.7 / 6.4 |
+| [性能](https://github.com/liuxiangfan/fly-web/blob/17a3683407ac39dba2cc4427073087474304f1f7/docs/generated/perf-report.json) | 真实墙钟指标、输入延迟、批量耗时、主线程降级取消延迟与堆峰值 | 控制台零错误、输入延迟 p95 6.1 ms、取消延迟 10.0 ms、首次可交互 3.0 s |
+| [体积](https://github.com/liuxiangfan/fly-web/blob/17a3683407ac39dba2cc4427073087474304f1f7/docs/generated/size-report.json) | sourcemap 独立构建的分片原始大小与 gzip 大小，单位 KiB | three 513.1 / 128.8、主包 282.5 / 105.3、Worker 43.0 / 15.4、文档演示 22.3 / 9.1、引导课程 11.7 / 6.4 |
 
 **性能口径（不许混用）**：`perf-report` 的 fps 来自真实 rAF 墙钟间隔；界面读数里的 fps 用被夹到 50 ms 的仿真 dt 计算，
 **不能**当性能指标。headless + swiftshader 是软件渲染，数值是下限参照；同环境前后对比才有意义。

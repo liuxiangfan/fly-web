@@ -423,7 +423,7 @@ try {
   archive = join(dirname(exe), "resources/app.asar");
   expectedBuild = readProvenance(join(root, "dist-desktop")); assert.equal(expectedBuild?.target, "desktop");
   assert.equal(expectedBuild.sourceDigest, sourceDigest(root).digest); assert.equal(expectedBuild.distHash, distHashOf(join(root, "dist-desktop")));
-  for (const file of ["desktop/main.mjs", "desktop/host.mjs", "desktop/profile-store.mjs", "desktop/preload.cjs", "scripts/tuning-ai-server.mjs", "dist-desktop/build-provenance.json"]) {
+  for (const file of ["desktop/main.mjs", "desktop/host.mjs", "desktop/profile-store.mjs", "desktop/study-store.mjs", "desktop/preload.cjs", "scripts/tuning-ai-server.mjs", "dist-desktop/build-provenance.json"]) {
     assert.ok(extractFile(archive, file).equals(readFileSync(join(root, file))), `随包文件必须与当前工作区一致：${file}`);
   }
   report.build = expectedBuild; report.scriptSha256 = sha(readFileSync(fileURLToPath(import.meta.url)));

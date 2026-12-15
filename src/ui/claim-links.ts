@@ -10,7 +10,6 @@
  * 这两个动作会关闭文档并展开对应分区。所有文案走 textContent，不拼 innerHTML。
  */
 import type { LearningClaim } from "./learning-claims";
-import type { TaskDescriptor } from "./task-strip";
 
 export interface ClaimLinkDeps {
   /** 学习面板宿主；同时提供 ownerDocument，避免依赖全局 document。 */
@@ -20,13 +19,13 @@ export interface ClaimLinkDeps {
   toast(msg: string, color?: string): void;
   closeDocs?(): void;
   /** 装载实验（实验 id）；由主入口接到 applyExperimentById。 */
+  openExperiment?(id: string, button: HTMLButtonElement, page: string): Promise<void>;
   loadExperiment?(id: string): Promise<void>;
   ensureComparison?(): Promise<{
     freeze(): void;
     selectVariable(id: string): void;
     setWindow?(durationSec: number): void;
   }>;
-  onTask?(task: TaskDescriptor): void;
   ensureTaskStrip?(): Promise<unknown>;
 }
 
@@ -84,7 +83,7 @@ export function mountClaimLinks(deps: ClaimLinkDeps): void {
     const id = host.dataset.claim ?? "";
     const action = host.dataset.claimAction;
     const targetId = host.dataset.claimTarget ?? "";
-    const docAnchor = host.closest("section")?.id ?? "";
+    const docAnchor = host.closest(".ctl[id], section")?.id ?? "";
     const label = (host.textContent ?? "").trim();
     if (!id || !targetId || !docAnchor || !label ||
       (action !== "run-experiment" && action !== "run-prediction" && action !== "run-comparison")) continue;
@@ -100,7 +99,7 @@ export function mountClaimLinks(deps: ClaimLinkDeps): void {
     button.className = "btn";
     button.id = `claim-action-${claim.id}`;
     button.textContent = claim.label;
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
       const pages = doc.querySelector<HTMLElement>(".doc-pages");
       const loc: DocLocation = {
         page: claim.docPage,
@@ -109,76 +108,44 @@ export function mountClaimLinks(deps: ClaimLinkDeps): void {
         triggerId: button.id,
       };
       try {
+        const hideReturn = () => doc.getElementById("btn-doc-return")?.classList.add("hidden");
         if (claim.action === "run-prediction") {
+          hideReturn();
           deps.setActivity(claim.targetId);
-          deps.onTask?.({
-            kind: "learning",
-            id: claim.targetId,
-            title: claim.label,
-            conditions: "教材 → 固定证据",
-            variable: "先预测再运行",
-            observe: "预测 vs 实测",
-            next: "提交预测并运行",
-            allowedIds: [],
-          });
-          requestAnimationFrame(() => {
-            doc.querySelector<HTMLElement>("[data-learning-panel-host]")?.scrollIntoView({ block: "start" });
-          });
-          void showReturn(loc);
+          doc.querySelector<HTMLElement>("[data-learning-panel-host]")?.scrollIntoView({ block: "start", behavior: "instant" });
+          await showReturn(loc);
           return;
         }
         if (claim.action === "run-experiment") {
-          deps.closeDocs?.();
-          void (async () => {
-            try {
-              if (!deps.loadExperiment) throw new Error("实验入口不可用");
-              await deps.loadExperiment(claim.targetId);
-              await showReturn(loc);
-            } catch (error) {
-              showError(error);
-            }
-          })();
+          if (!deps.openExperiment) throw new Error("实验入口不可用");
+          await deps.openExperiment(claim.targetId, button, claim.docPage);
           return;
         }
-        if (claim.action === "run-comparison") {
-          deps.closeDocs?.();
-          const section = doc.querySelector<HTMLElement>("#sec-compare");
-          if (section) {
-            if (section.classList.contains("collapsed")) {
-              section.querySelector<HTMLButtonElement>(".panel-toggle")?.click();
-            }
-            section.scrollIntoView({ block: "center" });
+        // 先等教材基线和对照台就绪。拒绝时留在教材，不改门控或冻结旧现场。
+        if (claim.baselineExperimentId) {
+          if (!deps.loadExperiment) throw new Error("实验入口不可用");
+          await deps.loadExperiment(claim.baselineExperimentId);
+        }
+        const panel = await deps.ensureComparison?.();
+        if (!panel) throw new Error("对照台不可用");
+        // 「方向门控（关→开）」的 A 侧必须是关闭态；基线实验默认开启，先关掉再冻结。
+        if (claim.targetId === "accel-gate") {
+          const gate = doc.getElementById("gate-toggle");
+          if (!(gate instanceof HTMLInputElement)) throw new Error("门控不可用");
+          if (gate.checked) {
+            gate.checked = false;
+            gate.dispatchEvent(new Event("change", { bubbles: true }));
           }
-          void (async () => {
-            try {
-              // 先装载 claim 声明的基线实验；否则“方向门控对照”只会在 hover 轻扰下跑，
-              // 虽然导航成功，却没有复现教材所指的线加速度污染与拒绝事件。
-              if (claim.baselineExperimentId) {
-                if (!deps.loadExperiment) throw new Error("实验入口不可用");
-                await deps.loadExperiment(claim.baselineExperimentId);
-              }
-              // 「方向门控（关→开）」的 A 侧必须是关闭态；基线实验默认开启，先关掉再冻结。
-              if (claim.targetId === "accel-gate") {
-                const gate = doc.getElementById("gate-toggle");
-                if (gate instanceof HTMLInputElement && gate.checked) {
-                  gate.checked = false;
-                  gate.dispatchEvent(new Event("change", { bubbles: true }));
-                }
-              }
-              const panel = await deps.ensureComparison?.();
-              if (!panel) throw new Error("对照台不可用");
-              // claim 声明了因果验收窗口时，两侧必须用同一窗口才可比。
-              if (claim.expectation?.durationSec) panel.setWindow?.(claim.expectation.durationSec);
-              panel.freeze();
-              panel.selectVariable(claim.targetId);
-              await showReturn(loc);
-            } catch (error) {
-              showError(error);
-            }
-          })();
-          return;
         }
-        throw new Error(`未知教材动作：${claim.action}`);
+        if (claim.expectation?.durationSec) panel.setWindow?.(claim.expectation.durationSec);
+        panel.freeze();
+        panel.selectVariable(claim.targetId);
+        hideReturn();
+        deps.closeDocs?.();
+        const section = doc.getElementById("sec-compare");
+        if (section?.classList.contains("collapsed")) section.querySelector<HTMLButtonElement>(".panel-toggle")?.click();
+        section?.scrollIntoView({ block: "start", behavior: "instant" });
+        await showReturn(loc);
       } catch (error) {
         showError(error);
       }

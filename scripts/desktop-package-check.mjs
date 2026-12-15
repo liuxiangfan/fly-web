@@ -9,6 +9,7 @@ import { extractFile, listPackage } from "@electron/asar";
 import { sourceDigest } from "./source-digest.mjs";
 import { distHashOf, readProvenance } from "./build-provenance.mjs";
 import { testArtifactTempDir, cleanupArtifactDir } from "./test-artifacts.mjs";
+import { checkX64 } from "./desktop-runtime-check.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -18,6 +19,12 @@ export function checkDistributables(releaseDir, version, archive) {
   const expected = ["portable", "setup"].map(kind => `Quaternion-Attitude-${version}-win-x64-${kind}.exe`);
   assert.deepEqual(packages, expected, "exact current-version x64 portable and setup required");
   const reference = readFileSync(archive);
+  // NSIS 启动器可为 32 位，平台取决于真正运行应用的内部 EXE。
+  const { productName } = JSON.parse(readFileSync(join(root, "desktop/electron-builder.json"), "utf8"));
+  const exe = `${productName}.exe`;
+  const unpacked = readFileSync(join(releaseDir, "win-unpacked", exe));
+  checkX64(unpacked, exe);
+  const appExeSha256 = sha256(unpacked);
   // electron-winstaller is already supplied by electron-builder. Its full 7-Zip supports NSIS;
   // builder's 7za toolset does not, and resolving that toolset may download it.
   const sevenZip = createRequire(import.meta.url).resolve("electron-winstaller/vendor/7z.exe");
@@ -31,14 +38,15 @@ export function checkDistributables(releaseDir, version, archive) {
       mkdirSync(inner);
       // Current x64 portable.nsi and extractAppPackage.nsh both embed this nested payload.
       // Extract only exact members, flattening paths; never launch the EXE or extracted code.
-      const extract = (input, type, member, output) => execFileSync(sevenZip,
-        ["e", `-t${type}`, input, member, `-o${output}`, "-spd", "-y", "-bd"],
+      const extract = (input, type, members, output) => execFileSync(sevenZip,
+        ["e", `-t${type}`, input, ...members, `-o${output}`, "-spd", "-y", "-bd"],
         { cwd: root, stdio: "pipe", windowsHide: true, timeout: 120000 });
-      extract(path, "Nsis", "$PLUGINSDIR\\app-64.7z", outer);
-      extract(join(outer, "app-64.7z"), "7z", "resources\\app.asar", inner);
+      extract(path, "Nsis", ["$PLUGINSDIR\\app-64.7z"], outer);
+      extract(join(outer, "app-64.7z"), "7z", ["resources\\app.asar", exe], inner);
       const packaged = readFileSync(join(inner, "app.asar"));
       assert.ok(packaged.equals(reference), `distribution app.asar differs from win-unpacked: ${name}`);
-      return { path, bytes: statSync(path).size, sha256: sha256(readFileSync(path)), appAsarSha256: sha256(packaged) };
+      assert.equal(sha256(readFileSync(join(inner, exe))), appExeSha256, `distribution EXE differs from checked x64 win-unpacked: ${name}`);
+      return { path, bytes: statSync(path).size, sha256: sha256(readFileSync(path)), appAsarSha256: sha256(packaged), appExeSha256 };
     } finally {
       cleanupArtifactDir(taskDir);
     }
@@ -48,7 +56,7 @@ export function checkDistributables(releaseDir, version, archive) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const archive = join(root, "release-desktop/win-unpacked/resources/app.asar");
   const files = listPackage(archive).map(name => name.replaceAll("\\", "/").replace(/^\//, ""));
-  const expected = ["desktop/main.mjs", "desktop/host.mjs", "desktop/profile-store.mjs", "desktop/preload.cjs", "scripts/tuning-ai-server.mjs", "package.json"];
+  const expected = ["desktop/main.mjs", "desktop/host.mjs", "desktop/profile-store.mjs", "desktop/study-store.mjs", "desktop/preload.cjs", "scripts/tuning-ai-server.mjs", "package.json"];
   const walk = dir => readdirSync(join(root, dir), { withFileTypes: true }).flatMap(entry =>
     entry.isDirectory() ? walk(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`]);
   expected.push(...walk("dist-desktop"));

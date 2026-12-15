@@ -71,6 +71,7 @@ export type EstimatorPatch = Partial<Omit<EstimatorTuning, "params">> & {
  */
 export interface EvidencePatch {
   durationSec: number;
+  steadyFromSec?: number;
   scenario?: string;
   imu?: Partial<ImuParams>;
   estimators?: Partial<Record<EstimatorId, EstimatorPatch>>;
@@ -115,8 +116,10 @@ export type EvidencePredicate =
       op: "gt" | "lt" | "eq";
       run: string;
       otherRun: string;
-      /** 可选的绝对差值门槛：要求 |run - otherRun| 至少达到该值。 */
+      /** 要求绝对差值严格超过该值。 */
       minDelta?: number;
+      /** 三选一比较：差值在容差内（含边界）为 eq，超出后按方向区分 lt / gt。 */
+      tolerance?: number;
     }
   | { kind: "always-true" }
   | { kind: "always-false" };
@@ -157,12 +160,16 @@ export const PREDICTION_CAVEAT =
 /** 学习面板允许读取的估计器指标（与 EstimatorRunMetrics 的数值字段保持一致）。 */
 export const LEARNING_METRIC_KEYS = [
   "n",
+  "last",
   "mean",
   "rmse",
   "max",
   "p50",
   "p95",
   "steadyRmse",
+  "steadyMean",
+  "steadyErrorStdDeg",
+  "steadyN",
   "tiltRmse",
   "yawRmse",
   "convergedAt",
@@ -226,6 +233,10 @@ function evidencePatchProblems(
     if (!finiteNumber(raw.durationSec) || raw.durationSec <= 0) {
       out.push(`${where}.durationSec 必须是正的有限秒数`);
     }
+  }
+  if (raw.steadyFromSec !== undefined && (!finiteNumber(raw.steadyFromSec) || raw.steadyFromSec < 0 ||
+    (finiteNumber(raw.durationSec) && raw.steadyFromSec >= raw.durationSec))) {
+    out.push(`${where}.steadyFromSec 必须在运行窗口内`);
   }
   if (raw.scenario !== undefined && !nonEmptyString(raw.scenario)) {
     out.push(`${where}.scenario 必须是非空字符串或省略`);
@@ -393,6 +404,9 @@ function predicateProblems(
       if (!PREDICATE_OPS.has(raw.op as string)) out.push(`${where}.op 必须是 gt / lt / eq`);
       if (raw.minDelta !== undefined && (!finiteNumber(raw.minDelta) || raw.minDelta < 0)) {
         out.push(`${where}.minDelta 必须是非负有限数值`);
+      }
+      if (raw.tolerance !== undefined && (!finiteNumber(raw.tolerance) || raw.tolerance < 0 || raw.minDelta !== undefined)) {
+        out.push(`${where}.tolerance 必须是非负有限数值，不能与 minDelta 同用`);
       }
       break;
     }
@@ -644,6 +658,11 @@ function findChoice(activity: LearningActivity, id: string): LearningActivityCho
     : undefined;
 }
 
+/** 证据显示与数值范围判分共用两位小数，原始指标仍用于检查运行条件。 */
+export function displayedMetric(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
 function formatNumber(value: number): string {
   return String(value);
 }
@@ -770,7 +789,8 @@ export function predictionLabel(
           : "…";
       const unit = typeof answer.unit === "string" ? answer.unit.trim() : "";
       if (answer.min === null && answer.max === null) return "未填写范围";
-      return `${min}–${max}${unit ? ` ${unit}` : ""}`;
+      const range = answer.min === null ? `≤ ${max}` : answer.max === null ? `≥ ${min}` : `${min}–${max}`;
+      return `${range}${unit ? ` ${unit}` : ""}`;
     }
     default:
       return "未记录预测";
@@ -784,7 +804,7 @@ function undetermined(explanation: string): PredictionComparison {
 /**
  * 比较「预测」与「本次运行证据」。
  *
- * - 数值范围题：用 `numeric` 判断实测值是否落在用户给出的区间内；
+ * - 数值范围题：按 `numeric` 的两位小数显示值判断是否落在用户给出的区间内；
  *   若活动声明 `expectedRange`，实测值超出该合理区间或单位不一致时返回 undetermined，
  *   先提示检查运行条件，而不是把条件不匹配当成用户预测错误；
  * - 单选/多选：用证据适配器给出的 `passed` 布尔值（整题口径）；
@@ -863,22 +883,15 @@ export function comparePrediction(
   const label = predictionLabel(activity, answer);
   const unit =
     answer.kind === "range" && typeof answer.unit === "string" ? answer.unit.trim() : "";
-  const evidenceBits: string[] = [];
-  if (numeric !== null) {
-    evidenceBits.push(`实测数值 ${formatNumber(numeric)}${unit ? ` ${unit}` : ""}`);
-  }
-  if (text !== "") evidenceBits.push(`实际观察：${text}`);
-  if (passed !== null) {
-    evidenceBits.push(`证据适配器判定：${passed ? "支持" : "不支持"}你的预测`);
-  }
+  const shown = answer.kind === "range" && numeric !== null ? displayedMetric(numeric) : numeric;
+  const observation = text || (shown !== null ? `实测数值 ${formatNumber(shown)}${unit ? ` ${unit}` : ""}` : "");
 
   let verdict: PredictionVerdict;
   let relation: string;
 
-  if (activity.answerKind === "range" && numeric !== null) {
-    const range = answer as Extract<PredictionAnswer, { kind: "range" }>;
-    const aboveMin = range.min === null || numeric >= range.min;
-    const belowMax = range.max === null || numeric <= range.max;
+  if (answer.kind === "range" && shown !== null) {
+    const aboveMin = answer.min === null || shown >= answer.min;
+    const belowMax = answer.max === null || shown <= answer.max;
     const inside = aboveMin && belowMax;
     verdict = inside ? "consistent" : "inconsistent";
     relation = inside ? "实测值落在你给出的范围内。" : "实测值落在你给出的范围之外。";
@@ -896,7 +909,7 @@ export function comparePrediction(
   return {
     verdict,
     explanation:
-      `你记录的是「${label}」。${evidenceBits.join("；")}。` +
+      `你记录的是「${label}」。${observation ? `${observation}。` : ""}` +
       `${relation}${multipleNote}${PREDICTION_CAVEAT}`,
   };
 }

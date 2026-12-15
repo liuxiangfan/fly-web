@@ -10,6 +10,9 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+import { quantizeSliderValue } from "../src/core/archive-ui";
 import {
   PARAMETER_METAS,
   describeParameterChange,
@@ -129,11 +132,11 @@ class FakeDocument {
     map.set(type, list);
   }
 
-  dispatch(element: FakeElement, type: string): void {
+  dispatch(element: FakeElement, type: string, bubbles = true): void {
     const event = { type, target: element };
     for (const listener of this.capture.get(type) ?? []) listener(event);
     for (const listener of element.listeners.get(type) ?? []) listener(event);
-    for (const listener of this.bubble.get(type) ?? []) listener(event);
+    if (bubbles) for (const listener of this.bubble.get(type) ?? []) listener(event);
   }
 }
 
@@ -559,6 +562,119 @@ test("任务条：checkbox 的 input 中间态不消费 change 上的重置标�
 
   harness.document.dispatch(toggle, "change");
   assert.ok(harness.detail.textContent.includes("已重置仿真"), harness.detail.textContent);
+});
+
+test("任务条：MPU-9250 静默写入后，数字框改回默认值仍报告 2 → 1", () => {
+  const h = mountTaskStripHarness();
+  const bias = h.control("imu-gyro-bias");
+  const preset = new FakeSelectElement("imu-preset");
+  preset.value = "mpu9250";
+  preset.addEventListener("change", () => { bias.valueAsNumber = 2; });
+  h.document.dispatch(preset, "change");
+  assert.equal(h.main.textContent, "");
+  bias.valueAsNumber = 1;
+  h.document.dispatch(bias, "input");
+  assert.match(h.main.textContent, /陀螺仪零偏：2 → 1/);
+});
+
+// 直接运行生产滑杆、面板监听和沙盒写入，保留 input 是否冒泡的区别。
+const section = (start: string, end: string) => mainTs.slice(mainTs.indexOf(start), mainTs.indexOf(end, mainTs.indexOf(start)));
+const panelJs = ts.transpileModule([
+  section("const onConfigEdit =", "/* C/D"),
+  section("function invalidateDrift(", "/** 记录窗口"),
+  section("function bindSlider(", "// 手动目标"),
+  section("function setSliderValue(", "// ---------- 实验库"),
+].join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+
+function mountPanelSlider(id = "imu-gyro-bias") {
+  const h = mountTaskStripHarness();
+  const step = Object.assign(new FakeInputElement(), { setAttribute() {}, closest: () => true, matches: () => false });
+  const range = Object.assign(id === "imu-gyro-bias" ? h.control(id) : new FakeInputElement(id), {
+    type: "range", value: "0", min: "0", max: "5", step: "0.1", style: { setProperty() {} }, setAttribute() {},
+    closest: (s: string) => s === "#panel" ? true : null,
+    matches: (s: string) => s.split(",").includes(".section-imu input[type=range]") || s.split(",").includes(`#${id}`),
+    dispatchEvent(e: Event) { h.document.dispatch(range, e.type, e.bubbles); },
+  });
+  Object.defineProperty(range, "valueAsNumber", { get: () => Number(range.value) });
+  const host = {
+    document: Object.assign(h.document, {
+      getElementById: (key: string) => key === id ? range : null,
+      querySelector: (s: string) => s === `[data-step="${id}"]` ? step : null,
+    }),
+    HTMLInputElement: FakeInputElement, HTMLSelectElement: FakeSelectElement, Event, $: () => range,
+    state: { real: false }, taskStripApi: h.api, quantizeSliderValue, resetSim: () => h.api.noteReset(),
+    bumpConfigRevision() {}, setDocsOpen() {}, applyView() {}, toast() {},
+    driftRun: null as number | null, driftReading: { hidden: false, textContent: "10 s" },
+  };
+  const { bindSlider, enterSandbox } = runInNewContext(`${panelJs}\n;({ bindSlider, enterSandbox })`, host);
+  const binding = bindSlider(id, () => {}, String);
+  return {
+    ...h, host, binding, enterSandbox,
+    input(v: number) { range.value = String(v); h.document.dispatch(range, "input"); },
+    changeStep(v: number) { step.value = String(v); h.document.dispatch(step, "change"); },
+  };
+}
+
+test("任务条：零偏 2 → 沙盒静默写 1 → 手动改回 2，报告 1 → 2", () => {
+  const h = mountPanelSlider();
+  h.input(2);
+  h.enterSandbox();
+  assert.equal(h.binding.get(), 1);
+  h.api.showFeedback("");
+  h.input(2);
+  assert.match(h.main.textContent, /陀螺仪零偏：1 → 2/);
+  assert.doesNotMatch(h.detail.textContent, /已重置仿真/);
+});
+
+test("纯陀螺 10 s：磁干扰与加计输入不影响读数", () => {
+  for (const id of ["imu-mag-disturb", "imu-accel-noise"]) {
+    const h = mountPanelSlider(id);
+    h.host.driftRun = 1;
+    h.input(0.3);
+    assert.equal(h.host.driftReading.textContent, "10 s", id);
+    assert.equal(h.host.driftRun, 1);
+  }
+});
+
+test("纯陀螺 10 s：步距 0.1 → 0.5 保持零偏 3，改为 2 时量化为 4 才失效", () => {
+  const h = mountPanelSlider();
+  h.binding.set(3);
+  h.host.driftRun = 1;
+  h.changeStep(0.5);
+  assert.equal(h.binding.get(), 3);
+  assert.equal(h.host.driftReading.textContent, "10 s");
+  assert.equal(h.host.driftRun, 1);
+  h.changeStep(2);
+  assert.equal(h.binding.get(), 4);
+  assert.equal(h.host.driftRun, null);
+  assert.match(h.host.driftReading.textContent, /实验条件已变/);
+});
+
+test("纯陀螺 10 s：零偏、陀螺噪声、采样链实值变化仍使读数失效", () => {
+  const preset = mountPanelSlider();
+  preset.binding.set(3);
+  preset.host.driftRun = 1;
+  preset.binding.set(2);
+  assert.equal(preset.host.driftRun, null, "器件预设静默改写零偏");
+  for (const id of ["imu-gyro-bias", "imu-gyro-noise", "imu-gyro-walk", "imu-delay", "imu-bandwidth", "imu-sample-rate"]) {
+    const h = mountPanelSlider(id);
+    h.host.driftRun = 1;
+    h.input(1);
+    assert.equal(h.host.driftRun, null, id);
+  }
+});
+
+test("任务条：实验最后一次非冒泡写入是数字框编辑的起点", () => {
+  const h = mountTaskStripHarness();
+  const bias = h.control("imu-gyro-bias");
+  h.api.beginProgrammatic();
+  bias.value = "3";
+  bias.valueAsNumber = 3;
+  h.api.endProgrammatic();
+  bias.value = "2";
+  bias.valueAsNumber = 2;
+  h.document.dispatch(bias, "input");
+  assert.match(h.main.textContent, /3.*→.*2/);
 });
 
 test("任务条：实验装载只产生一条聚合反馈，不逐控件弹出", () => {

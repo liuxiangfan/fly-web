@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { SolveLoop } from "../src/core/solve-loop";
 import { ReplayPlayer, type ReplayStep } from "../src/core/replay-player";
 import { parseImuCsv, monotonicTimelineMs, type ReplayFrame } from "../src/core/replay";
+import { buildFrame, buildMavlinkRawImu, parseFrame, parseMavlinkFrame, parseTextLine } from "../src/core/serial";
 import { runTrace } from "../src/core/runner";
 import { TruthTrack } from "../src/core/truth-track";
 import { defaultExperimentConfig } from "../src/core/experiment-config";
@@ -48,6 +49,42 @@ test("drain 只能用积压帧，不能借后续新帧做对准", () => {
   l.applyFrame(sample(), 30, 60, 0.05, 10);
   assert.ok(solvedT < 2);
   assert.equal(align.length, 0, "前帧仍运动，不能借未来静止帧补足3s");
+});
+
+test("A3 串口文本六轴明确标记缺磁，九轴/二进制/MAVLink保留有磁", () => {
+  const mounting = "x-front-y-right" as const;
+  const six = parseTextLine("1,2,3,4,5,9.8", mounting, 0).frame;
+  const nine = parseTextLine("1,2,3,4,5,9.8,30,0,40", mounting, 0).frame;
+  const binary = parseFrame(buildFrame(1, 5, [1, 2, 3], [4, 5, 9.8], [30, 0, 40]), mounting).frame;
+  const mavlink = parseMavlinkFrame(buildMavlinkRawImu(1, 0n, [4, 5, 9.8], [1, 2, 3], [30, 0, 40]), mounting).frame;
+  assert.equal(six?.hasMag, false);
+  assert.deepEqual(six?.magUt, [0, 0, 0]);
+  assert.equal(nine?.hasMag, true);
+  assert.equal(parseTextLine("0.5,1,2,3,4,5,9.8,0,0,0", mounting, 0).frame?.hasMag, true, "显式零值仍有磁列");
+  assert.equal(binary?.hasMag, true);
+  assert.equal(mavlink?.hasMag, true);
+});
+
+test("A3 缺磁帧不能被硬铁标定变成有效磁观测，下一帧仍可正常校准", () => {
+  const est = new MahonyEstimator();
+  est.magEnabled = true;
+  const loop = new SolveLoop({ estimators: [est], solveRateHz: 0, magEnabled: true, autoCoarseAlign: true,
+    calibrate: { ...chain, mag: ([x, y, z]) => [x, y + 50, z] } });
+  const missing = { ...sample([0, 0, 0], [0, 0, 0]), hasMag: false };
+  for (let i = 1; i < 100; i++) loop.applyFrame(missing, 0.01, i / 100);
+  assert.equal(qAngleBetween(est.q, qId()), 0, "缺磁的静止日志不产生磁航向修正");
+  assert.deepEqual(loop.observations(missing).mag, [0, 0, 0]);
+  assert.deepEqual(loop.observations({ ...missing, hasMag: true }).mag, [0, 50, 0]);
+});
+
+test("A5 拆步跨拍并积压下一帧时，每步仍保留自己的源帧终点", () => {
+  const times: number[][] = [];
+  const loop = new SolveLoop({ estimators: [new PureGyroEstimator()], solveRateHz: 0, calibrate: chain,
+    magEnabled: true, autoCoarseAlign: false, onSolve: c => times.push([c.sourceT, c.t]) });
+  loop.applyFrame(sample(), 0.2, 1.2, 0.05, 1);
+  loop.applyFrame(sample(), 0.05, 1.25);
+  assert.deepEqual(times.map(([source, t]) => [source, +t.toFixed(3)]),
+    [[1.2, 1.05], [1.2, 1.1], [1.2, 1.15], [1.2, 1.2], [1.25, 1.25]]);
 });
 
 test("0dt/NaN/负dt 不触发粗对准", () => {

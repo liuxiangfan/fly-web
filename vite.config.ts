@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import { ShaderChunk } from "three";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { minify as minifyHtml } from "html-minifier-terser";
 import { minify as minifyJs } from "terser";
@@ -167,13 +167,20 @@ export default defineConfig(({ mode }) => {
     {
       name: "quat-build-provenance",
       // 产物写完再写溯源：外面能按 buildId 把"哪份源码 → 哪份产物"钉在一起
-      async writeBundle(outputOptions) {
+      async writeBundle(outputOptions, bundle) {
         const outDir = outputOptions.dir ?? resolve(__dirname ?? ".", "dist");
         // public/ 里的 SW 原样带注释发布；注释只服务源码阅读，运行时不需要。
         // 在这里、写溯源**之前**压掉，保证 buildId/distHash 与最终产物一致。
         const swPath = resolve(outDir, "sw.js");
         if (existsSync(swPath)) {
-          const minified = await minifyJs(readFileSync(swPath, "utf8"), {
+          // 首访时 SW 在 load 后才接管，不能依赖下一次联网刷新来缓存已经加载的资源。
+          const assets = Object.keys(bundle).filter(name => /\.(js|css)$/.test(name));
+          for (const name of readdirSync(resolve(outDir, "fonts"))) {
+            if (name.endsWith(".woff2")) assets.push(`fonts/${name}`);
+          }
+          const sw = readFileSync(swPath, "utf8").replace("/* build:assets */",
+            assets.sort().map(name => JSON.stringify(`/${name}`)).join(",") + ",");
+          const minified = await minifyJs(sw, {
             module: true,
             compress: { passes: 2 },
             mangle: true,
@@ -192,7 +199,7 @@ export default defineConfig(({ mode }) => {
     modulePreload: {
       resolveDependencies(_filename, deps) {
         return deps.filter((d) =>
-          !/teaching-ui|doc-demos|tour-|runner-|trace-events|comparison-|experiments-|challenges-|tools-ui|tuning-/.test(d),
+          !/teaching-ui|workspace-ui|doc-demos|tour-|runner-|trace-events|comparison-|experiments-|challenges-|tools-ui|tuning-/.test(d),
         );
       },
     },
@@ -242,6 +249,8 @@ export default defineConfig(({ mode }) => {
           // 「只读/报告/导出 JSON」等文案的 gzip 字典，且该 chunk 本就有空闲预取，
           // 报告点击通常零额外下载。Worker 不引用这些 UI/报告模块。
           if (
+            id.includes("/src/ui/experiment-history") ||
+            id.includes("/src/core/experiment-history") ||
             id.includes("/src/ui/export-dialog") ||
             id.includes("/src/core/csv-export") ||
             id.includes("/src/ui/doc-search") ||
@@ -284,11 +293,10 @@ export default defineConfig(({ mode }) => {
             "/src/core/batch-protocol",
             "/src/core/calib-meta",
             "/src/core/calib-verify",
-            "/src/core/allan",
-            "/src/core/coning",
-            "/src/core/attitude-determination",
             "/src/core/gimbal",
           ];
+          // 教材的三个数值例子没有实时或 Worker 调用方，随文档演示加载。
+          if (/\/src\/(?:ui\/doc-demos|core\/(?:allan|coning|attitude-determination))\.ts$/.test(id)) return "doc-demos";
           if (id.includes("/src/estimators/") || pureCore.some((frag) => id.includes(frag))) return "worker-core";
           // 真实日志 runner 引用共享数值内核；必须让它留在原有 runner 分组，
           // 否则 Rollup 会把 kernel 塞进 tuning-core，由首屏 runner-loader 反向带出。
@@ -313,7 +321,7 @@ export default defineConfig(({ mode }) => {
             id.includes("/src/core/review-buffer")
           ) return "diagnostics-ui";
           if (id.includes("/src/core/runner-ui") || id.includes("/src/ui/runner-loader")) return "runner";
-          if (id.includes("/src/ui/doc-demos") || id.includes("/src/ui/tour")) return "teaching-ui";
+          if (id.includes("/src/ui/tour")) return "teaching-ui";
           if (id.includes("/src/ui/claim-links")) return "teaching-ui";
           if (
             id.includes("/src/ui/comparison-panel") ||

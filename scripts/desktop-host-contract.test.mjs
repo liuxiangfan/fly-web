@@ -6,7 +6,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { join } from "node:path";
 import { createTuningAiServer } from "./tuning-ai-server.mjs";
-import { startDesktopHost, navigationTarget, restrictDesktopApi, restrictWindow, restrictPermissions } from "../desktop/host.mjs";
+import { startDesktopHost, navigationTarget, restrictDesktopApi, restrictWindow, restrictPermissions, confirmDiscardOnUnload } from "../desktop/host.mjs";
+import { installStudyStore } from "../desktop/study-store.mjs";
+import * as fs from "node:fs/promises";
 import { testArtifactTempDir, cleanupArtifactDir } from "./test-artifacts.mjs";
 
 const taskDir = testArtifactTempDir("contracts", "desktop-host-");
@@ -302,12 +304,24 @@ test("窗口限制：允许同源导航、跨源子框和重定向不调用 shel
   assert.deepEqual(opened, ["https://example.com/paper", "http://example.com/"]);
 });
 
-test("隔离预加载：同步特殊协议导航取消，不改变同源或外链的宿主处理", () => {
+const preload = readFileSync(new URL("../desktop/preload.cjs", import.meta.url), "utf8");
+const studyOrigin = "http://127.0.0.1:43123";
+function loadPreload({ origin = studyOrigin, main = true, ipcRenderer = {} } = {}) {
   let navigate;
-  runInNewContext(readFileSync(new URL("../desktop/preload.cjs", import.meta.url), "utf8"), {
-    URL, location: { origin: "http://127.0.0.1:43123" },
+  const exposed = {};
+  runInNewContext(preload, {
+    URL, location: { origin }, process: { isMainFrame: main, argv: [`--study-origin=${studyOrigin}`] },
+    require(name) {
+      assert.equal(name, "electron");
+      return { contextBridge: { exposeInMainWorld(key, value) { exposed[key] = value; } }, ipcRenderer: { on() {}, ...ipcRenderer } };
+    },
     navigation: { addEventListener(name, listener) { assert.equal(name, "navigate"); navigate = listener; } },
   });
+  return { exposed, navigate };
+}
+
+test("隔离预加载：同步特殊协议导航取消，不改变同源或外链的宿主处理", () => {
+  const { navigate } = loadPreload();
   for (const [url, blocked, downloadRequest = null] of [
     ["about:blank", true], ["file:///C:/secret", true], ["data:text/html,hello", true],
     ["https://user:pass@example.com/", true], ["http://127.0.0.1:43123/#lesson", false], ["https://example.com/", false],
@@ -317,6 +331,223 @@ test("隔离预加载：同步特殊协议导航取消，不改变同源或外�
     let prevented = false;
     navigate({ destination: { url }, downloadRequest, preventDefault() { prevented = true; } });
     assert.equal(prevented, blocked, url);
+  }
+});
+
+test("全帧记录阻止离开时原生对话框默认取消，仅确认放弃才放行", () => {
+  const window = { webContents: new EventEmitter() };
+  let choice = 0, departures = 0;
+  confirmDiscardOnUnload(window, { showMessageBoxSync(parent, options) {
+    assert.equal(parent, window); assert.equal(options.defaultId, 0); assert.equal(options.cancelId, 0);
+    assert.match(options.message, /未导出.*全帧/); assert.match(options.buttons[1], /放弃/);
+    return choice;
+  } });
+  const leave = () => window.webContents.emit("will-prevent-unload", { preventDefault() { departures++; } });
+  leave(); assert.equal(departures, 0);
+  choice = 1; leave(); assert.equal(departures, 1);
+});
+
+test("隔离预加载只向主框架和真实端口提供固定通道，不允许指定文件或透传 IPC", async () => {
+  for (const options of [{ main: false }, { origin: "http://127.0.0.1:43124" }, { origin: "https://example.com" }]) {
+    assert.deepEqual(loadPreload(options).exposed, {});
+  }
+  const calls = [];
+  const { exposed } = loadPreload({ ipcRenderer: {
+    invoke: async (...args) => { calls.push(args); return args[0] === "experiment:read" ? null : args[0] === "experiment:append" ? "[{}]" : true; },
+    sendSync: (...args) => { calls.push(args); return true; },
+  } });
+  assert.deepEqual(Object.keys(exposed).sort(), ["experimentStore", "tuningDataStore"]);
+  const { experimentStore, tuningDataStore } = exposed;
+  assert.deepEqual(Object.keys(experimentStore).sort(), ["append", "read"]);
+  assert.deepEqual(Object.keys(tuningDataStore).sort(), ["available", "record", "unseen"]);
+  assert.equal(await experimentStore.read("unused"), null);
+  assert.equal(await experimentStore.append("{}", "unused"), "[{}]");
+  assert.equal(tuningDataStore.available(), true);
+  assert.equal(tuningDataStore.unseen(["seed:0"]), true);
+  assert.equal(await tuningDataStore.record(["seed:0"], true), true);
+  assert.deepEqual(calls, [["experiment:read"], ["experiment:append", "{}"], ["tuning-data:unseen"],
+    ["tuning-data:unseen", ["seed:0"]], ["tuning-data:record", ["seed:0"], true]]);
+});
+
+function studyWindow(dir, { origin = studyOrigin, io = fs, beforeAppend } = {}) {
+  const handlers = new Map(), renderer = new EventEmitter();
+  const frame = { origin, url: `${origin}/#lesson` };
+  const contents = { isDestroyed: () => false, mainFrame: frame,
+    send: (name, ...args) => queueMicrotask(() => renderer.emit(name, {}, ...args)), ipc: {
+    handle(name, fn) { handlers.set(name, fn); }, on(name, fn) { handlers.set(name, fn); },
+  } };
+  const store = installStudyStore(contents, origin, dir, io);
+  const event = { sender: contents, senderFrame: frame };
+  const invoke = (name, ...args) => handlers.get(name)(event, ...args);
+  const query = async ids => { event.returnValue = undefined; await invoke("tuning-data:unseen", ids); return event.returnValue; };
+  const record = (ids, fresh = true) => invoke("tuning-data:record", ids, fresh);
+  const { experimentStore } = loadPreload({ ipcRenderer: {
+    on: renderer.on.bind(renderer), send: invoke,
+    invoke: (name, ...args) => name === "experiment:append" && beforeAppend
+      ? beforeAppend.then(() => invoke(name, ...args)) : invoke(name, ...args),
+  } }).exposed;
+  return { store, event, query, record, experimentStore, reply: id => invoke("experiment:close-result", id, true) };
+}
+
+function studyDir(name) {
+  const dir = join(taskDir, name); mkdirSync(dir); return dir;
+}
+
+test("存储 IPC：其他窗口、子框架、空框架、不同源和已离开的页面均不能访问记录", async () => {
+  const dir = studyDir("unauthorized");
+  const { event, query, record, experimentStore } = studyWindow(dir);
+  const { sender, senderFrame } = event;
+  const blocked = async () => {
+    assert.equal(await query(["seed:1"]), null); assert.equal(await record(["seed:1"]), null);
+    await assert.rejects(experimentStore.read(), /无法读取/); await assert.rejects(experimentStore.append('{"note":"a"}'), /无法保存/);
+  };
+  event.sender = { ...sender }; await blocked(); event.sender = sender;
+  event.senderFrame = { ...senderFrame }; await blocked(); event.senderFrame = null; await blocked(); event.senderFrame = senderFrame;
+  senderFrame.origin = "http://127.0.0.1:43124"; await blocked(); senderFrame.origin = studyOrigin;
+  for (const url of ["about:blank", `blob:${studyOrigin}/page`, "http://127.0.0.1:43124/", "http://user@127.0.0.1:43123/"]) {
+    senderFrame.url = url; await blocked();
+  }
+  senderFrame.url = `${studyOrigin}/`; senderFrame.detached = true; await blocked();
+  assert.deepEqual(await fs.readdir(dir), []);
+});
+
+test("D1：实验历史 UTF-8 单文件跨端口读回，类型、超限、读取错误与原子替换失败不覆盖旧记录", async () => {
+  const dir = studyDir("history"), file = join(dir, "experiment-history.json");
+  const { experimentStore: first } = studyWindow(dir);
+  assert.equal(await first.read(), null);
+  const item = JSON.stringify({ note: "姿".repeat(1024 * 1024) }), json = `[${item}]`;
+  assert.ok(Buffer.byteLength(json) > 3 * 1024 * 1024);
+  assert.equal(await first.append(item), json);
+  const { experimentStore: second } = studyWindow(dir, { origin: "http://127.0.0.1:43999" });
+  assert.equal(await second.read(), json);
+  for (const invalid of [{ file }, null, "[]", "{}", item, "姿".repeat(1500000)]) await assert.rejects(second.append(invalid), /无法保存/);
+  const { experimentStore: failed } = studyWindow(dir, { io: { ...fs,
+    readFile: async () => { throw new Error("read"); },
+  } });
+  await assert.rejects(failed.read(), /无法读取/); await assert.rejects(failed.append(item), /无法保存/);
+  const fault = studyWindow(dir, { io: { ...fs, rename: async () => { throw new Error("rename"); } } });
+  await fault.experimentStore.read();
+  const pending = fault.experimentStore.append('{"note":"b"}');
+  let closed = false;
+  assert.equal(fault.store.deferClose(() => { closed = true; }), true);
+  await assert.rejects(pending, /无法保存/);
+  assert.equal(closed, false, "保存失败保留窗口");
+  assert.equal(await fs.readFile(file, "utf8"), json);
+  assert.deepEqual(await fs.readdir(dir), ["experiment-history.json"]);
+  await fs.writeFile(file, "[{}]"); await assert.rejects(second.append('{"note":"b"}'), /无法保存/);
+  assert.equal(await fs.readFile(file, "utf8"), "[{}]");
+  await fs.writeFile(file, Buffer.from([0xff])); await assert.rejects(second.read(), /无法读取/);
+});
+
+test("D1：关闭先于保存 IPC，成功只恢复一次，失败留窗，再次关闭正常", async () => {
+  for (const fail of [false, true]) {
+    const gate = Promise.withResolvers();
+    const { store, experimentStore } = studyWindow(studyDir(`early-close-${fail}`), { beforeAppend: gate.promise });
+    await experimentStore.read();
+    const pending = experimentStore.append(fail ? "{}" : '{"note":"a"}');
+    let closed = 0;
+    const retry = () => { if (!store.deferClose(retry)) closed++; };
+    retry(); retry();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(closed, 0);
+    gate.resolve();
+    if (fail) await assert.rejects(pending, /无法保存/);
+    else assert.equal(await bounded(pending), '[{"note":"a"}]');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(closed, fail ? 0 : 1);
+    retry();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(closed, fail ? 1 : 2);
+  }
+});
+
+test("D1：关闭确认超时可重试，迟到的同源回执不能放行新请求", async t => {
+  const { store, event, experimentStore, reply } = studyWindow(studyDir("close-timeout"));
+  assert.equal(store.deferClose(() => assert.fail()), false, "未读历史时保存按钮不可用，直接关闭");
+  await experimentStore.read();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const requests = [];
+  event.sender.send = (_, id) => requests.push(id);
+  let retries = 0;
+  const retry = () => retries++;
+  assert.equal(store.deferClose(retry), true);
+  t.mock.timers.tick(5000);
+  assert.equal(store.deferClose(retry), true);
+  assert.equal(requests.length, 2);
+  reply(requests[0]);
+  assert.equal(retries, 0);
+  reply(requests[1]);
+  assert.equal(retries, 1);
+  assert.equal(store.deferClose(retry), false);
+});
+
+test("D1：连续追加后立即退出，等待落盘且只恢复一次关闭，退出后拒绝追加", async () => {
+  const dir = studyDir("append"), { experimentStore, store } = studyWindow(dir);
+  await experimentStore.read();
+  const first = experimentStore.append('{"note":"a"}'), second = experimentStore.append('{"note":"b"}');
+  let closed = 0;
+  assert.equal(store.deferClose(() => closed++), true);
+  assert.equal(store.deferClose(() => closed++), true);
+  assert.equal(closed, 0);
+  await bounded(store.close());
+  assert.equal(closed, 1);
+  assert.equal(await first, '[{"note":"a"}]');
+  assert.equal(await second, '[{"note":"b"},{"note":"a"}]');
+  await assert.rejects(experimentStore.append('{"note":"c"}'), /无法保存/);
+  assert.equal(await studyWindow(dir).experimentStore.read(), await second);
+});
+
+test("D3：选参可复算，独立验证查重和登记串行，退出排空写入，换端口后种子及任一日志指纹仍不可用", async () => {
+  const dir = studyDir("restart");
+  const first = studyWindow(dir), seed = ["seed:0", "seed:4294967295"], fresh = ["seed:7"],
+    log = [`imu-us:${"a".repeat(64)}`, `imu:${"b".repeat(64)}`];
+  assert.equal(await first.query(), true); assert.equal(await first.query(seed), true);
+  assert.equal(await first.record(seed, false), true); assert.equal(await first.record(seed, false), true);
+  assert.equal(await first.record([...seed, ...fresh]), false); assert.equal(await first.query(fresh), true);
+  assert.deepEqual(await Promise.all([first.record(log), first.record(log)]), [true, false]);
+  await first.experimentStore.read(); await first.experimentStore.append('{"note":"a"}');
+  const save = first.record(fresh); await first.store.close(); assert.equal(await save, true);
+  assert.equal(await first.record(["seed:123"]), null);
+  const second = studyWindow(dir, { origin: "http://127.0.0.1:44000" });
+  for (const id of [...seed, ...log, ...fresh]) {
+    assert.equal(await second.query([id]), false); assert.equal(await second.record([id]), false);
+  }
+  assert.equal(await second.query(), true);
+  const valid = ["seed:123"];
+  for (const ids of [[], ["seed:123", "seed:123"], ["seed:01"], ["seed:4294967296"], ["seed:-1"], ["log.csv"],
+    ["imu:bad"], ["imu-us:" + "A".repeat(64)], [42], Array.from({ length: 33 }, (_, i) => `seed:${i}`)]) {
+    assert.equal(await second.query(ids), false); assert.equal(await second.record(ids, false), false);
+  }
+  assert.equal(await second.record(valid, "false"), false);
+  assert.equal(await second.record(valid), true);
+  assert.deepEqual(JSON.parse(await fs.readFile(join(dir, "tuning-data-use.json"), "utf8")), { version: 1, ids: [...seed, ...log, ...fresh, ...valid] });
+  assert.equal(await second.experimentStore.read(), '[{"note":"a"}]');
+});
+
+test("D3：坏记录、不可读、已登记数据回退或超限时停止判断，保留原件，历史文件仍可用", async () => {
+  const dir = studyDir("invalid"), path = join(dir, "tuning-data-use.json"), ids = ["seed:8"];
+  const json = JSON.stringify({ version: 1, ids });
+  for (const text of ["", "{", "null", "[]", "{}", '{"version":1,"ids":"seed:1"}',
+    ...[[], [1], ["seed:8", "seed:8"], ["seed:4294967296"], ["imu:bad"], ["x.csv"]].map(ids => JSON.stringify({ version: 1, ids })),
+    JSON.stringify({ version: 2, ids }), JSON.stringify({ version: 1, ids, name: "x" }), " ".repeat(4 * 1024 * 1024) + json]) {
+    await fs.writeFile(path, text);
+    const app = studyWindow(dir);
+    assert.equal(await app.query(), null); assert.equal(await app.query(["seed:77"]), null);
+    assert.equal(await app.record(ids, false), null); assert.equal(await fs.readFile(path, "utf8"), text);
+    await fs.writeFile(path, json); assert.equal(await app.query(), null, "坏记录仅在重启后重新读取");
+  }
+  const app = studyWindow(dir);
+  assert.equal(await app.query(), true);
+  await fs.writeFile(path, JSON.stringify({ version: 1, ids: ["seed:9"] }));
+  assert.equal(await app.record(ids), null, "登记须重读磁盘，不能用旧缓存覆盖已回退记录");
+  await app.experimentStore.read(); await app.experimentStore.append('{"note":"a"}');
+  assert.equal(await app.experimentStore.read(), '[{"note":"a"}]');
+  for (const method of ["readFile", "writeFile", "rename"]) {
+    await fs.writeFile(path, json);
+    const fault = studyWindow(dir, { io: { ...fs, [method]: async () => { throw new Error(method); } } });
+    assert.equal(await fault.record(["seed:9"]), null); assert.equal(await fault.query(), null);
+    assert.equal(await fs.readFile(path, "utf8"), json);
+    assert.deepEqual((await fs.readdir(dir)).sort(), ["experiment-history.json", "tuning-data-use.json"]);
   }
 });
 

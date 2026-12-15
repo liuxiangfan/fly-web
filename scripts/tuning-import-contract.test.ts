@@ -23,6 +23,7 @@ class Element extends EventTarget {
   value = ""; textContent = ""; checked = false; hidden = false; disabled = false;
   files: Array<{ text(): Promise<string> }> = [];
   classList = { add() {}, remove() {}, toggle() {} };
+  before() {} after() {}
   replaceChildren() {}
   querySelector(selector: string): Element | null { return selector === '[value="physical"]' ? new Element() : null; }
 }
@@ -77,8 +78,8 @@ test("迟到日志导入不能覆盖换源后的新任务或已销毁面板", { 
       const state = api.state();
       finish(csv);
       const deadline = Date.now() + 2000;
-      while (hashes < 3 && Date.now() < deadline) await setImmediate();
-      assert.equal(hashes, 3, "有效日志必须完成指纹计算");
+      while (hashes < 4 && Date.now() < deadline) await setImmediate();
+      assert.equal(hashes, 4, "有效日志须计算文件、精确微秒、旧毫秒和全帧 CSV 四份摘要");
       await setImmediate();
       assert.deepEqual(api.state(), state, "旧导入不能重置当前任务或覆盖状态文字");
       assert.equal(workers[0].terminated, dispose, "换源后启动的Worker不能被旧导入终止");
@@ -88,7 +89,7 @@ test("迟到日志导入不能覆盖换源后的新任务或已销毁面板", { 
         get("tuning-search-file").files = [{ text: async () => csv }];
         get("tuning-search-file").dispatchEvent(new Event("change"));
         const completeBy = Date.now() + 2000;
-        while (hashes < 6 && Date.now() < completeBy) await setImmediate();
+        while (hashes < 8 && Date.now() < completeBy) await setImmediate();
         await setImmediate();
         assert.match(api.state().status, /选参日志已载入：20 帧/);
         assert.equal(get("btn-tuning-run").disabled, false, "当前来源的新导入仍可启动本地对照");

@@ -72,12 +72,6 @@ export interface Tour {
 
 const $t = (id: string): HTMLElement | null => document.getElementById(id);
 
-/** 把一页文档里的章节滚进视野（文档层是模态的，由用户自己开关，这里只管定位） */
-function scrollDocsTo(anchor: string): void {
-  const el = document.getElementById(anchor);
-  if (el) el.scrollIntoView({ block: "start", behavior: "auto" });
-}
-
 /**
  * 挂载引导课程。返回的控制器由主程序接到卡片上的三个按钮与「开始引导」入口。
  * 本函数只读 DOM（不 import 主程序状态），所有状态变化都发生在卡片自己的 DOM 上。
@@ -94,7 +88,6 @@ export function mountTour(host: TourHost, steps: readonly TourStep[]): Tour {
   const nextBtn = $t("tour-next") as HTMLButtonElement | null;
   const prevBtn = $t("tour-prev") as HTMLButtonElement | null;
   const summary = $t("sum-tour");
-  const section = $t("sec-tour");
   // 课程运行中把「开始」这一段收起来：一是避免「开始/退出」两个入口同时杵着，
   // 二是右侧栏可滚动区只有 460 px 左右，省下的这 90 px 正好让整张卡片（约 370 px）
   // 完整落在视野里——按钮被挤到折叠线以下是实测踩到过的问题。
@@ -105,11 +98,11 @@ export function mountTour(host: TourHost, steps: readonly TourStep[]): Tour {
 
   /** 展开右侧栏的某个分区（点它自己的折叠标题，与用户操作同一条路径） */
   const revealPanel = (dataSection: string): void => {
-    const sec = section && document.querySelector<HTMLElement>(`#panel .panel-section[data-section="${dataSection}"]`);
+    const sec = $t(`sec-${dataSection}`);
     if (!sec) return;
+    sec.hidden = false;
     const toggle = sec.querySelector<HTMLButtonElement>(".panel-toggle");
     if (toggle && toggle.getAttribute("aria-expanded") !== "true") toggle.click();
-    sec.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
   const apply = (step: TourStep): void => {
@@ -125,6 +118,8 @@ export function mountTour(host: TourHost, steps: readonly TourStep[]): Tour {
   const render = (): void => {
     const step = steps[i];
     if (!card || !step) return;
+    // 课程步骤切换演示视图时也要保留卡片和下一步按钮。
+    revealPanel("tour");
     card.classList.remove("hidden");
     if (counter) counter.textContent = `第 ${i + 1} / ${steps.length} 步 · 约 ${step.sec} s`;
     if (title) title.textContent = step.title;
@@ -150,13 +145,11 @@ export function mountTour(host: TourHost, steps: readonly TourStep[]): Tour {
   const tour: Tour = {
     start(): void {
       i = 0;
-      if (section?.classList.contains("collapsed")) {
-        section.querySelector<HTMLButtonElement>(".panel-toggle")?.click();
-      }
       intro?.classList.add("hidden");
       startRow?.classList.add("hidden");
       apply(steps[0]);
       render();
+      nextBtn?.focus({ preventScroll: true });
       host.toast(`引导课程已开始：${steps.length} 步 / 约 ${tourMinutes(steps)} 分钟（随时可停）`);
     },
     exit(): void {
@@ -166,7 +159,10 @@ export function mountTour(host: TourHost, steps: readonly TourStep[]): Tour {
       intro?.classList.remove("hidden");
       startRow?.classList.remove("hidden");
       if (summary) summary.textContent = `共 ${steps.length} 步 · 约 ${tourMinutes(steps)} 分钟`;
-      if (wasActive) host.onExit?.();
+      if (wasActive) {
+        host.onExit?.();
+        $t("tour-start")?.focus();
+      }
     },
     next(): void {
       if (i < 0) return tour.start();
@@ -199,10 +195,6 @@ export function mountTour(host: TourHost, steps: readonly TourStep[]): Tour {
     const step = steps[i];
     if (!step?.doc) return;
     host.openDocs(step.doc.page, step.doc.anchor);
-    if (step.doc.anchor) {
-      // 文档层刚切页，章节元素要等一帧才在正确位置；直接滚会在旧布局上白跑一次
-      window.setTimeout(() => scrollDocsTo(step.doc!.anchor!), 60);
-    }
   });
   // 卡片自身键盘可达：焦点在卡片里时用左右方向键翻页
   card?.addEventListener("keydown", (e) => {
