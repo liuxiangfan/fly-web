@@ -861,8 +861,12 @@ try {
   const diag = await page.evaluate(async () => {
     await window.attitudeDemo.diagnostics.open();
     window.attitudeDemo.diagnostics.setReviewCapture(true);
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    const during = window.attitudeDemo.diagnostics.state();
+    const deadline = Date.now() + 8000;
+    let during = window.attitudeDemo.diagnostics.state();
+    while (Date.now() < deadline && !((during?.reviewFrames ?? 0) > 0)) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      during = window.attitudeDemo.diagnostics.state();
+    }
     window.attitudeDemo.diagnostics.setReviewCapture(false);
     await new Promise((resolve) => setTimeout(resolve, 0));
     const after = window.attitudeDemo.diagnostics.state();
@@ -890,7 +894,8 @@ try {
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     await window.attitudeDemo.diagnostics.open();
     window.attitudeDemo.diagnostics.setReviewCapture(true);
-    await sleep(800);
+    const captureDeadline = Date.now() + 8000;
+    while (Date.now() < captureDeadline && !((window.attitudeDemo.diagnostics.state()?.reviewFrames ?? 0) > 0)) await sleep(50);
     const panel = document.querySelector(".review-panel");
     const button = (action) => panel?.querySelector(`button[data-review-action="${action}"]`);
     const toggle = button("toggle");
